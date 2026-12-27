@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+dist-server/
+.venv/
+coverage/
+.DS_Store
+*.log
+.env
+.env*
+!.env.example
+.venv/

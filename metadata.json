@@ -1,0 +1,6 @@
+{
+  "name": "Munsif",
+  "description": "AI offer dispute resolution agent for customers and restaurants in Peshawar (mock data).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

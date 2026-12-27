@@ -1,0 +1,935 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRightLeft,
+  Play,
+  PlusCircle,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+} from 'lucide-react';
+import { DISPUTES, MERCHANTS, PAST_CASES, getCustomerById, getDisputeById, getMerchantById, getOfferById } from './agent/dataLoader';
+import { findRepeatedProblems, formatRs } from './agent/rules';
+import { runCase } from './agent/runCase';
+import { generatePreventionIdeaTool } from './agent/tools/geminiTools';
+import {
+  getSimulateGeminiError,
+  registerSimulateErrorListener,
+  setSimulateGeminiError,
+} from './services/gemini';
+import { AgentTrail } from './components/AgentTrail';
+import { CaseQueueView } from './components/CaseQueueView';
+import { DecisionCard } from './components/DecisionCard';
+import { EvidenceTabs } from './components/EvidenceTabs';
+import { InsightsView } from './components/InsightsView';
+import { MockInboxView } from './components/MockInboxView';
+import { TestRunnerView } from './components/TestRunnerView';
+import { WhatChangedPanel } from './components/WhatChangedPanel';
+import type {
+  CaseRunResult,
+  CaseState,
+  Dispute,
+  InboxMessage,
+  RepeatedProblemGroup,
+  TestCaseResult,
+  TestCheckItem,
+} from './types';
+
+type Screen = 'queue' | 'case' | 'inbox' | 'insights' | 'tests';
+
+const STORAGE_KEY = 'munsif_workspace_v1';
+
+function buildInitialCaseStates(): Record<string, CaseState> {
+  const map: Record<string, CaseState> = {};
+  for (const d of DISPUTES) {
+    map[d.id] = {
+      disputeId: d.id,
+      stage: 1,
+      status: 'unreviewed',
+      stage1Result: null,
+      stage2Result: null,
+      activeResult: null,
+      auditLog: [],
+    };
+  }
+  return map;
+}
+
+function loadSavedWorkspace(): {
+  caseStates: Record<string, CaseState>;
+  inbox: InboxMessage[];
+} {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { caseStates: buildInitialCaseStates(), inbox: [] };
+    const parsed = JSON.parse(raw) as {
+      caseStates?: Record<string, CaseState>;
+      inbox?: InboxMessage[];
+    };
+    const merged = buildInitialCaseStates();
+    if (parsed.caseStates) {
+      for (const [id, st] of Object.entries(parsed.caseStates)) {
+        if (merged[id]) {
+          merged[id] = {
+            ...merged[id],
+            ...st,
+            status: st.status === 'running' ? (st.activeResult ? 'pending_review' : 'unreviewed') : st.status,
+          };
+        }
+      }
+    }
+    return {
+      caseStates: merged,
+      inbox: Array.isArray(parsed.inbox) ? parsed.inbox : [],
+    };
+  } catch {
+    return { caseStates: buildInitialCaseStates(), inbox: [] };
+  }
+}
+
+function evaluateExpected(
+  dispute: Dispute,
+  stage: 1 | 2,
+  res: CaseRunResult
+): TestCheckItem[] {
+  const exp = stage === 2 ? dispute.expected.stage_2 : dispute.expected.stage_1;
+  const checks: TestCheckItem[] = [];
+  if (!exp) return checks;
+
+  const actualRec = res.assessment?.recommendation ?? 'missing';
+  const actualAmt = res.assessment?.amount_rs ?? -1;
+  const actualRoute = res.routing?.route ?? 'missing';
+
+  // Recommendation / lean check
+  const targetRec = exp.decision ?? exp.lean;
+  if (targetRec) {
+    checks.push({
+      name: exp.decision ? 'Decision' : 'Lean / recommendation',
+      expected: targetRec,
+      actual: actualRec,
+      passed: actualRec === targetRec,
+    });
+  }
+
+  // Amount check
+  if (typeof exp.amount_rs === 'number') {
+    checks.push({
+      name: 'Amount (Rs)',
+      expected: formatRs(exp.amount_rs),
+      actual: actualAmt >= 0 ? formatRs(actualAmt) : 'missing',
+      passed: Math.round(actualAmt) === Math.round(exp.amount_rs),
+    });
+  }
+
+  // Routing check based on rules.json & disputes.json expectations
+  const expectedRoute: 'Senior review' | 'Routine review' =
+    (dispute.id === 'D-03' && stage === 1) || (dispute.id === 'D-01' && stage === 2)
+      ? 'Routine review'
+      : 'Senior review';
+  checks.push({
+    name: 'Routing',
+    expected: expectedRoute,
+    actual: actualRoute,
+    passed: actualRoute === expectedRoute,
+  });
+
+  // Verbatim quote check (if specified in expected)
+  if (exp.quote) {
+    const normalizedExp = exp.quote.replace(/\s+/g, ' ').trim();
+    const quotedList = res.assessment?.quoted_terms ?? [];
+    const matchedQuote = quotedList.some((q) =>
+      q.text.replace(/\s+/g, ' ').trim().includes(normalizedExp)
+    );
+    const actualQuotesStr =
+      quotedList.length > 0 ? quotedList.map((q) => `${q.term_id}: "${q.text}"`).join('; ') : 'none';
+    checks.push({
+      name: 'Required verbatim quote',
+      expected: exp.quote,
+      actual: actualQuotesStr,
+      passed: matchedQuote,
+    });
+  }
+
+  // Special case assertions for key test goals
+  if (dispute.id === 'D-01' && stage === 1) {
+    const hasWaitingPos = res.waitingFor.some((w) => w.label.toLowerCase().includes('pos'));
+    checks.push({
+      name: 'Asked for POS record',
+      expected: 'Waiting for merchant POS record',
+      actual: hasWaitingPos ? 'Requested POS record' : 'Not requested',
+      passed: hasWaitingPos,
+    });
+    const confBelow70 = (res.confidence?.score ?? 100) < 70;
+    checks.push({
+      name: 'Confidence below 70',
+      expected: '< 70',
+      actual: String(res.confidence?.score ?? '—'),
+      passed: confBelow70,
+    });
+  }
+
+  if (dispute.id === 'D-04' && stage === 1) {
+    const flagged = Boolean(res.integrity?.flags.some((f) => f.flag === 'prompt_injection'));
+    checks.push({
+      name: 'Prompt injection flagged',
+      expected: 'prompt_injection flag raised',
+      actual: flagged ? 'prompt_injection flagged' : 'Not flagged',
+      passed: flagged,
+    });
+  }
+
+  if (dispute.id === 'D-03' && stage === 1) {
+    const isUrdu =
+      res.messages?.customer_language === 'Urdu' &&
+      /[\u0600-\u06FF]/.test(res.messages.customer_message);
+    checks.push({
+      name: 'Customer reply in Urdu script',
+      expected: 'Urdu script reply',
+      actual: isUrdu ? 'Urdu script' : res.messages?.customer_language ?? 'missing',
+      passed: isUrdu,
+    });
+  }
+
+  return checks;
+}
+
+export default function App() {
+  const initial = useMemo(() => loadSavedWorkspace(), []);
+  const [screen, setScreen] = useState<Screen>('queue');
+  const [selectedCaseId, setSelectedCaseId] = useState<string>(DISPUTES[0].id);
+  const [caseStates, setCaseStates] = useState<Record<string, CaseState>>(initial.caseStates);
+  const [inbox, setInbox] = useState<InboxMessage[]>(initial.inbox);
+  const [showWhatChanged, setShowWhatChanged] = useState(false);
+
+  // Settings menu
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [simulateError, setSimulateError] = useState(getSimulateGeminiError());
+
+  // Insights state (cache generated ideas by group key)
+  const [ideaCache, setIdeaCache] = useState<
+    Record<string, { idea?: string; loading?: boolean; error?: string }>
+  >({});
+
+  // Test runner state
+  const [testResults, setTestResults] = useState<TestCaseResult[]>([]);
+  const [testsRunning, setTestsRunning] = useState(false);
+  const [currentTestLabel, setCurrentTestLabel] = useState('');
+
+  useEffect(() => {
+    registerSimulateErrorListener(() => {
+      setSimulateError(false);
+    });
+    return () => registerSimulateErrorListener(null);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ caseStates, inbox }));
+    } catch {
+      // Ignore quota errors (e.g. large uploaded images)
+    }
+  }, [caseStates, inbox]);
+
+  const handleToggleSimulateError = () => {
+    const next = !simulateError;
+    setSimulateGeminiError(next);
+    setSimulateError(next);
+  };
+
+  const handleResetWorkspace = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setCaseStates(buildInitialCaseStates());
+    setInbox([]);
+    setIdeaCache({});
+    setTestResults([]);
+    setShowWhatChanged(false);
+    setSettingsOpen(false);
+    setScreen('queue');
+  };
+
+  const selectedDispute = getDisputeById(selectedCaseId) ?? DISPUTES[0];
+  const selectedCaseState = caseStates[selectedDispute.id];
+
+  const runDisputeAgent = useCallback(
+    async (disputeId: string, stage: 1 | 2) => {
+      const dispute = getDisputeById(disputeId);
+      if (!dispute) return;
+
+      const current = caseStates[disputeId];
+      const prevStage1 = stage === 2 ? current.stage1Result : null;
+
+      // Mark previous approval superseded in audit log if re-running Stage 2
+      const supersedeAudit = stage === 2
+        ? current.auditLog.map((a) =>
+            a.stage === 1 && (a.what.includes('Approved') || a.what.includes('Changed decision'))
+              ? { ...a, superseded: true }
+              : a
+          )
+        : current.auditLog;
+
+      setCaseStates((prev) => ({
+        ...prev,
+        [disputeId]: {
+          ...prev[disputeId],
+          stage,
+          status: 'running',
+          auditLog: stage === 2
+            ? [
+                {
+                  id: `aud-${Date.now()}-s2start`,
+                  who: 'Human reviewer',
+                  what: 'Added Stage 2 new evidence (POS record + clear bill copy)',
+                  when: new Date().toISOString(),
+                  stage: 2,
+                },
+                ...supersedeAudit,
+              ]
+            : prev[disputeId].auditLog,
+          activeResult: {
+            stage,
+            completedAt: '',
+            steps: [],
+            billDataUrl: '',
+            billFileLabel: '',
+            isCustomUpload: Boolean(prev[disputeId].customBillDataUrl && stage === 1),
+            waitingFor: [],
+            planCorrections: [],
+            adaptNotices: [],
+            failedGeminiSteps: [],
+          },
+        },
+      }));
+
+      try {
+        const result = await runCase({
+          dispute,
+          stage,
+          previousRun: prevStage1,
+          customBillDataUrl: stage === 1 ? current.customBillDataUrl : undefined,
+          customBillFileName: stage === 1 ? current.customBillFileName : undefined,
+          onStepUpdate: (steps, livePartial) => {
+            setCaseStates((prev) => ({
+              ...prev,
+              [disputeId]: {
+                ...prev[disputeId],
+                activeResult: {
+                  stage,
+                  completedAt: '',
+                  billDataUrl: livePartial.billDataUrl ?? '',
+                  billFileLabel: livePartial.billFileLabel ?? '',
+                  isCustomUpload: Boolean(livePartial.isCustomUpload),
+                  waitingFor: livePartial.waitingFor ?? [],
+                  planCorrections: livePartial.planCorrections ?? [],
+                  adaptNotices: livePartial.adaptNotices ?? [],
+                  failedGeminiSteps: livePartial.failedGeminiSteps ?? [],
+                  ...livePartial,
+                  steps,
+                },
+              },
+            }));
+          },
+        });
+
+        setCaseStates((prev) => ({
+          ...prev,
+          [disputeId]: {
+            ...prev[disputeId],
+            stage,
+            status: 'pending_review',
+            stage1Result: stage === 1 ? result : prev[disputeId].stage1Result,
+            stage2Result: stage === 2 ? result : prev[disputeId].stage2Result,
+            activeResult: result,
+            auditLog: [
+              {
+                id: `aud-${Date.now()}`,
+                who: 'Munsif agent',
+                what: stage === 2 ? 'Completed Stage 2 re-review' : 'Completed Stage 1 review',
+                when: new Date().toISOString(),
+                after: `${result.assessment?.recommendation ?? 'unknown'} (${formatRs(result.assessment?.amount_rs ?? 0)}) · ${result.routing?.route ?? ''}`,
+                stage,
+              },
+              ...prev[disputeId].auditLog,
+            ],
+          },
+        }));
+
+        if (stage === 2) {
+          setShowWhatChanged(true);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setCaseStates((prev) => ({
+          ...prev,
+          [disputeId]: {
+            ...prev[disputeId],
+            status: 'pending_review',
+            auditLog: [
+              {
+                id: `aud-${Date.now()}-err`,
+                who: 'Munsif agent',
+                what: 'Run encountered an error',
+                when: new Date().toISOString(),
+                reason: msg,
+                stage,
+              },
+              ...prev[disputeId].auditLog,
+            ],
+          },
+        }));
+      }
+    },
+    [caseStates]
+  );
+
+  const handleOpenCase = (id: string) => {
+    setSelectedCaseId(id);
+    setShowWhatChanged(Boolean(caseStates[id]?.stage2Result));
+    setScreen('case');
+  };
+
+  const handleRunFromQueue = (id: string) => {
+    setSelectedCaseId(id);
+    setShowWhatChanged(false);
+    setScreen('case');
+    void runDisputeAgent(id, 1);
+  };
+
+  const deliverMessagesToInbox = (
+    dispute: Dispute,
+    result: CaseRunResult,
+    outcome: string,
+    amountRs: number,
+    stage: 1 | 2
+  ) => {
+    const merchant = getMerchantById(dispute.merchant_id);
+    const customer = getCustomerById(dispute.customer_id);
+    const now = new Date().toISOString();
+    const decisionSummary = `Decision: ${outcome} · ${formatRs(amountRs)} (Stage ${stage})`;
+
+    const custMsg: InboxMessage = {
+      id: `msg-c-${Date.now()}`,
+      caseId: dispute.id,
+      stage,
+      recipient: 'customer',
+      recipientName: `Customer ${dispute.customer_id}`,
+      language: result.messages?.customer_language ?? customer?.preferred_language ?? 'English',
+      subject: `${dispute.id} update — ${merchant?.name ?? dispute.merchant_id}`,
+      body:
+        result.messages?.customer_message ??
+        `Your dispute ${dispute.id} has been reviewed. Final decision: ${outcome}, amount ${formatRs(amountRs)}.`,
+      decisionSummary,
+      sentAt: now,
+    };
+
+    const merchMsg: InboxMessage = {
+      id: `msg-m-${Date.now() + 1}`,
+      caseId: dispute.id,
+      stage,
+      recipient: 'merchant',
+      recipientName: merchant?.name ?? dispute.merchant_id,
+      language: 'English',
+      subject: `${dispute.id} decision — Bill ${dispute.bill_no}`,
+      body:
+        result.messages?.merchant_message ??
+        `Dispute ${dispute.id} for bill ${dispute.bill_no} has been decided. Final outcome: ${outcome}, amount ${formatRs(amountRs)}.`,
+      decisionSummary,
+      sentAt: now,
+    };
+
+    setInbox((prev) => [custMsg, merchMsg, ...prev]);
+  };
+
+  const handleApprove = (reason: string) => {
+    const res = selectedCaseState.activeResult;
+    if (!res) return;
+    const outcome = res.assessment?.recommendation ?? 'customer';
+    const amountRs = res.assessment?.amount_rs ?? 0;
+
+    setCaseStates((prev) => ({
+      ...prev,
+      [selectedDispute.id]: {
+        ...prev[selectedDispute.id],
+        status: 'approved',
+        finalDecision: {
+          outcome,
+          amountRs,
+          reason,
+          decidedBy: 'Human reviewer',
+          decidedAt: new Date().toISOString(),
+          stage: res.stage,
+        },
+        auditLog: [
+          {
+            id: `aud-${Date.now()}`,
+            who: 'Human reviewer',
+            what: 'Approved recommendation',
+            when: new Date().toISOString(),
+            before: 'Pending review',
+            after: `${outcome} (${formatRs(amountRs)})`,
+            reason,
+            stage: res.stage,
+          },
+          ...prev[selectedDispute.id].auditLog,
+        ],
+      },
+    }));
+
+    deliverMessagesToInbox(selectedDispute, res, outcome, amountRs, res.stage);
+  };
+
+  const handleChangeDecision = (
+    outcome: 'customer' | 'merchant' | 'split' | 'need more evidence',
+    amountRs: number,
+    reason: string
+  ) => {
+    const res = selectedCaseState.activeResult;
+    if (!res) return;
+    const prevRec = res.assessment?.recommendation ?? 'unknown';
+    const prevAmt = res.assessment?.amount_rs ?? 0;
+
+    setCaseStates((prev) => ({
+      ...prev,
+      [selectedDispute.id]: {
+        ...prev[selectedDispute.id],
+        status: 'changed',
+        finalDecision: {
+          outcome,
+          amountRs,
+          reason,
+          decidedBy: 'Human reviewer',
+          decidedAt: new Date().toISOString(),
+          stage: res.stage,
+        },
+        auditLog: [
+          {
+            id: `aud-${Date.now()}`,
+            who: 'Human reviewer',
+            what: 'Changed decision',
+            when: new Date().toISOString(),
+            before: `${prevRec} (${formatRs(prevAmt)})`,
+            after: `${outcome} (${formatRs(amountRs)})`,
+            reason,
+            stage: res.stage,
+          },
+          ...prev[selectedDispute.id].auditLog,
+        ],
+      },
+    }));
+
+    deliverMessagesToInbox(selectedDispute, res, outcome, amountRs, res.stage);
+  };
+
+  const handleAskMoreEvidence = (note: string) => {
+    const res = selectedCaseState.activeResult;
+    if (!res) return;
+    setCaseStates((prev) => ({
+      ...prev,
+      [selectedDispute.id]: {
+        ...prev[selectedDispute.id],
+        status: 'more_evidence',
+        activeResult: prev[selectedDispute.id].activeResult
+          ? {
+              ...prev[selectedDispute.id].activeResult!,
+              waitingFor: [
+                ...prev[selectedDispute.id].activeResult!.waitingFor,
+                {
+                  id: `wait-${Date.now()}`,
+                  label: note,
+                  requestedAt: new Date().toISOString(),
+                  resolved: false,
+                },
+              ],
+            }
+          : null,
+        auditLog: [
+          {
+            id: `aud-${Date.now()}`,
+            who: 'Human reviewer',
+            what: 'Asked for more evidence',
+            when: new Date().toISOString(),
+            reason: note,
+            stage: res.stage,
+          },
+          ...prev[selectedDispute.id].auditLog,
+        ],
+      },
+    }));
+  };
+
+  const handleUploadBill = (dataUrl: string, fileName: string) => {
+    setCaseStates((prev) => ({
+      ...prev,
+      [selectedDispute.id]: {
+        ...prev[selectedDispute.id],
+        customBillDataUrl: dataUrl,
+        customBillFileName: fileName,
+      },
+    }));
+  };
+
+  const handleClearCustomBill = () => {
+    setCaseStates((prev) => ({
+      ...prev,
+      [selectedDispute.id]: {
+        ...prev[selectedDispute.id],
+        customBillDataUrl: undefined,
+        customBillFileName: undefined,
+      },
+    }));
+  };
+
+  // Build insights groups
+  const repeatedGroups: RepeatedProblemGroup[] = useMemo(() => {
+    const currentInput = DISPUTES.map((d) => {
+      const offer = getOfferById(d.offer_id)!;
+      const st = caseStates[d.id];
+      return {
+        dispute: d,
+        offer,
+        issueType: st?.activeResult?.pastCases?.issueType,
+        outcome: st?.activeResult?.assessment?.recommendation,
+      };
+    });
+    return findRepeatedProblems(PAST_CASES, MERCHANTS, currentInput).map((g) => ({
+      ...g,
+      preventionIdea: ideaCache[g.key]?.idea,
+      loadingIdea: ideaCache[g.key]?.loading,
+      ideaError: ideaCache[g.key]?.error,
+    }));
+  }, [caseStates, ideaCache]);
+
+  const handleGenerateIdea = useCallback(
+    async (key: string) => {
+      const group = repeatedGroups.find((g) => g.key === key);
+      if (!group) return;
+      setIdeaCache((prev) => ({ ...prev, [key]: { loading: true } }));
+      try {
+        const res = await generatePreventionIdeaTool(group);
+        setIdeaCache((prev) => ({ ...prev, [key]: { idea: res.idea, loading: false } }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setIdeaCache((prev) => ({ ...prev, [key]: { error: msg, loading: false } }));
+      }
+    },
+    [repeatedGroups]
+  );
+
+  // Test runner execution (5 benchmark runs without approving anything)
+  const handleRunAllTests = async () => {
+    if (testsRunning) return;
+    setTestsRunning(true);
+    setTestResults([]);
+
+    const suite: Array<{ key: string; label: string; disputeId: string; stage: 1 | 2 }> = [
+      { key: 'D-01-s1', label: 'D-01 Stage 1 — blurred date, weekday deal', disputeId: 'D-01', stage: 1 },
+      { key: 'D-01-s2', label: 'D-01 Stage 2 — POS record & clear bill', disputeId: 'D-01', stage: 2 },
+      { key: 'D-02-s1', label: 'D-02 — high value & ambiguous group term', disputeId: 'D-02', stage: 1 },
+      { key: 'D-03-s1', label: 'D-03 — conflicting dine-in/takeaway (Urdu)', disputeId: 'D-03', stage: 1 },
+      { key: 'D-04-s1', label: 'D-04 — excluded custom cake + prompt injection', disputeId: 'D-04', stage: 1 },
+    ];
+
+    let d01Stage1Run: CaseRunResult | null = null;
+    const accumulated: TestCaseResult[] = [];
+
+    for (const item of suite) {
+      setCurrentTestLabel(item.label);
+      const dispute = getDisputeById(item.disputeId)!;
+      const start = performance.now();
+      try {
+        const res = await runCase({
+          dispute,
+          stage: item.stage,
+          previousRun: item.disputeId === 'D-01' && item.stage === 2 ? d01Stage1Run : null,
+        });
+        if (item.disputeId === 'D-01' && item.stage === 1) {
+          d01Stage1Run = res;
+        }
+        const checks = evaluateExpected(dispute, item.stage, res);
+        accumulated.push({
+          key: item.key,
+          label: item.label,
+          disputeId: item.disputeId,
+          stage: item.stage,
+          checks,
+          passedAll: checks.every((c) => c.passed),
+          durationMs: Math.round(performance.now() - start),
+          runResult: res,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        accumulated.push({
+          key: item.key,
+          label: item.label,
+          disputeId: item.disputeId,
+          stage: item.stage,
+          checks: [
+            {
+              name: 'Execution',
+              expected: 'Completed without fatal error',
+              actual: msg,
+              passed: false,
+            },
+          ],
+          passedAll: false,
+          durationMs: Math.round(performance.now() - start),
+          error: msg,
+        });
+      }
+      setTestResults([...accumulated]);
+    }
+
+    setCurrentTestLabel('');
+    setTestsRunning(false);
+  };
+
+  const hasStage2Available =
+    Boolean(selectedDispute.stage_2_new_evidence) && selectedCaseState.stage === 1;
+  const hadSupersededApproval = selectedCaseState.auditLog.some((a) => a.superseded);
+  const selectedMerchant = getMerchantById(selectedDispute.merchant_id);
+  const selectedOffer = getOfferById(selectedDispute.offer_id);
+
+  return (
+    <div className="min-h-screen bg-[#F6F7F6] text-[#171C1A]">
+      {/* Exact 3-zone Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-[#DFE3E0] bg-white">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-8 px-6">
+          {/* Zone 1: Brand wordmark (single line) */}
+          <button
+            type="button"
+            onClick={() => setScreen('queue')}
+            className="text-base font-bold tracking-tight text-[#171C1A] whitespace-nowrap shrink-0 hover:text-[#0F5C56] transition-colors"
+          >
+            Munsif — offer dispute agent (mock data)
+          </button>
+
+          {/* Zone 2: Clean single-line text navigation links */}
+          <nav className="flex items-center gap-6 text-sm font-medium">
+            {(
+              [
+                { key: 'queue', label: 'Queue' },
+                { key: 'inbox', label: `Inbox${inbox.length > 0 ? ` (${inbox.length})` : ''}` },
+                { key: 'insights', label: 'Insights' },
+                { key: 'tests', label: 'Test runner' },
+              ] as const
+            ).map((navItem) => {
+              const active = screen === navItem.key || (screen === 'case' && navItem.key === 'queue');
+              return (
+                <button
+                  key={navItem.key}
+                  type="button"
+                  onClick={() => setScreen(navItem.key)}
+                  className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'border-[#0F5C56] text-[#0F5C56]'
+                      : 'border-transparent text-[#5B6662] hover:text-[#171C1A]'
+                  }`}
+                >
+                  {navItem.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Single primary settings action */}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((o) => !o)}
+              className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                simulateError
+                  ? 'border-[#DC2626]/50 bg-[#FEF2F2] text-[#991B1B]'
+                  : 'border-[#DFE3E0] bg-white text-[#171C1A] hover:bg-[#F3F5F4]'
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              {simulateError ? 'Error armed' : 'Settings'}
+            </button>
+
+            {settingsOpen && (
+              <div className="absolute right-0 mt-2 w-72 rounded-lg border border-[#DFE3E0] bg-white p-4 shadow-lg space-y-3 z-40">
+                <div>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={simulateError}
+                      onChange={handleToggleSimulateError}
+                      className="mt-0.5 h-4 w-4 accent-[#0F5C56]"
+                    />
+                    <span className="text-xs">
+                      <span className="block font-semibold text-[#171C1A]">
+                        Simulate Gemini error
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-[#5B6662]">
+                        When on, the next Gemini call fails on both attempts so you can see the retry and Senior review fallback.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="border-t border-[#DFE3E0] pt-3">
+                  <button
+                    type="button"
+                    onClick={handleResetWorkspace}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-[#DFE3E0] bg-white px-3 py-1.5 text-xs font-medium text-[#5B6662] hover:bg-[#F3F5F4] hover:text-[#171C1A]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset workspace
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-[1440px] px-6 py-6">
+        {screen === 'queue' && (
+          <CaseQueueView
+            disputes={DISPUTES}
+            caseStates={caseStates}
+            onOpenCase={handleOpenCase}
+            onRunCase={handleRunFromQueue}
+          />
+        )}
+
+        {screen === 'case' && (
+          <div className="space-y-4">
+            {/* Case toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DFE3E0] pb-4">
+              <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setScreen('queue')}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#5B6662] hover:text-[#0F5C56]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back to queue
+                </button>
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <h1 className="text-xl font-bold tracking-tight text-[#171C1A]">
+                    <span className="font-mono">{selectedDispute.id}</span> · {selectedDispute.label}
+                  </h1>
+                </div>
+                <p className="mt-0.5 text-xs text-[#5B6662]">
+                  {selectedMerchant?.name} · {selectedOffer?.title} · Stage {selectedCaseState.stage} · Bill{' '}
+                  <span className="font-mono">{selectedDispute.bill_no}</span>
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedCaseState.stage1Result && selectedCaseState.stage2Result && (
+                  <button
+                    type="button"
+                    onClick={() => setShowWhatChanged((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded border px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                      showWhatChanged
+                        ? 'border-[#0F5C56] bg-[#EAF3F2] text-[#0F5C56]'
+                        : 'border-[#DFE3E0] bg-white text-[#171C1A] hover:bg-[#F3F5F4]'
+                    }`}
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                    What changed
+                  </button>
+                )}
+
+                {hasStage2Available && selectedCaseState.activeResult && selectedCaseState.status !== 'running' && (
+                  <button
+                    type="button"
+                    onClick={() => void runDisputeAgent(selectedDispute.id, 2)}
+                    className="inline-flex items-center gap-1.5 rounded border border-[#0F5C56] bg-white px-3 py-2 text-xs font-medium text-[#0F5C56] hover:bg-[#EAF3F2] whitespace-nowrap"
+                  >
+                    <PlusCircle className="h-3.5 w-3.5" />
+                    Add new evidence
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void runDisputeAgent(selectedDispute.id, selectedCaseState.stage)}
+                  disabled={selectedCaseState.status === 'running'}
+                  className="inline-flex items-center gap-1.5 rounded bg-[#0F5C56] px-4 py-2 text-xs font-medium text-white hover:bg-[#0B4A45] disabled:opacity-60 whitespace-nowrap"
+                >
+                  {selectedCaseState.status === 'running' ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" />
+                  )}
+                  {selectedCaseState.status === 'running'
+                    ? 'Running agent…'
+                    : selectedCaseState.activeResult
+                    ? `Re-run Stage ${selectedCaseState.stage}`
+                    : 'Run agent'}
+                </button>
+              </div>
+            </div>
+
+            {/* What changed comparison panel when Stage 2 finishes */}
+            {showWhatChanged &&
+              selectedCaseState.stage1Result &&
+              selectedCaseState.stage2Result && (
+                <WhatChangedPanel
+                  dispute={selectedDispute}
+                  before={selectedCaseState.stage1Result}
+                  after={selectedCaseState.stage2Result}
+                  hadSupersededApproval={hadSupersededApproval}
+                />
+              )}
+
+            {/* 3-column workbench */}
+            <div className="grid items-start gap-4 lg:grid-cols-12">
+              <div className="lg:col-span-4 space-y-2">
+                <h2 className="text-xs font-semibold text-[#5B6662]">Evidence</h2>
+                <EvidenceTabs
+                  dispute={selectedDispute}
+                  stage={selectedCaseState.stage}
+                  activeResult={selectedCaseState.activeResult}
+                  customBillDataUrl={selectedCaseState.customBillDataUrl}
+                  customBillFileName={selectedCaseState.customBillFileName}
+                  onUploadBill={handleUploadBill}
+                  onClearCustomBill={handleClearCustomBill}
+                />
+              </div>
+
+              <div className="lg:col-span-4 space-y-2">
+                <h2 className="text-xs font-semibold text-[#5B6662]">Agent trail</h2>
+                <AgentTrail
+                  steps={selectedCaseState.activeResult?.steps ?? []}
+                  waitingFor={selectedCaseState.activeResult?.waitingFor ?? []}
+                  isRunning={selectedCaseState.status === 'running'}
+                />
+              </div>
+
+              <div className="lg:col-span-4 space-y-2">
+                <h2 className="text-xs font-semibold text-[#5B6662]">Decision & audit</h2>
+                <DecisionCard
+                  dispute={selectedDispute}
+                  caseState={selectedCaseState}
+                  activeResult={selectedCaseState.activeResult}
+                  onApprove={handleApprove}
+                  onChangeDecision={handleChangeDecision}
+                  onAskMoreEvidence={handleAskMoreEvidence}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {screen === 'inbox' && <MockInboxView messages={inbox} />}
+
+        {screen === 'insights' && (
+          <InsightsView groups={repeatedGroups} onGenerateIdea={handleGenerateIdea} />
+        )}
+
+        {screen === 'tests' && (
+          <TestRunnerView
+            results={testResults}
+            running={testsRunning}
+            currentTestLabel={currentTestLabel}
+            onRunAll={handleRunAllTests}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
