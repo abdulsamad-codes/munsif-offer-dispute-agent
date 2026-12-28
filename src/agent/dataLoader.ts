@@ -24,6 +24,16 @@ export const BILLS: BillRecord[] = billsJson.items as BillRecord[];
 export const POS_RECORDS: PosRecord[] = posRecordsJson.items as PosRecord[];
 export const DISPUTES: Dispute[] = disputesJson.items as Dispute[];
 
+const SESSION_BILLS = new Map<string, BillRecord>();
+
+export function registerSessionBill(bill: BillRecord): void {
+  SESSION_BILLS.set(bill.bill_no, bill);
+}
+
+export function clearSessionBills(): void {
+  SESSION_BILLS.clear();
+}
+
 export function getMerchantById(id: string): Merchant | undefined {
   return MERCHANTS.find((m) => m.id === id);
 }
@@ -37,7 +47,7 @@ export function getCustomerById(id: string): Customer | undefined {
 }
 
 export function getBillByNo(billNo: string): BillRecord | undefined {
-  return BILLS.find((b) => b.bill_no === billNo);
+  return BILLS.find((b) => b.bill_no === billNo) ?? SESSION_BILLS.get(billNo);
 }
 
 export function getPosRecordForBill(billNo: string): PosRecord | undefined {

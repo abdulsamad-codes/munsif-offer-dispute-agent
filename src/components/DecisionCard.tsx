@@ -7,6 +7,7 @@ interface DecisionCardProps {
   dispute: Dispute;
   caseState: CaseState;
   activeResult: CaseRunResult | null;
+  isSavedRun?: boolean;
   onApprove: (reason: string) => void;
   onChangeDecision: (
     outcome: 'customer' | 'merchant' | 'split' | 'need more evidence',
@@ -20,6 +21,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
   dispute,
   caseState,
   activeResult,
+  isSavedRun = false,
   onApprove,
   onChangeDecision,
   onAskMoreEvidence,
@@ -357,14 +359,16 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                 <button
                   type="button"
                   onClick={handleApproveSubmit}
-                  className="flex-1 rounded bg-[#0F5C56] px-3 py-2 text-xs font-medium text-white hover:bg-[#0B4A45] whitespace-nowrap"
+                  disabled={isSavedRun}
+                  className="flex-1 rounded bg-[#0F5C56] px-3 py-2 text-xs font-medium text-white hover:bg-[#0B4A45] disabled:opacity-50 whitespace-nowrap"
                 >
                   Approve
                 </button>
                 <button
                   type="button"
                   onClick={openChangeMode}
-                  className="rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs font-medium text-[#171C1A] hover:bg-[#F3F5F4] whitespace-nowrap"
+                  disabled={isSavedRun}
+                  className="rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs font-medium text-[#171C1A] hover:bg-[#F3F5F4] disabled:opacity-50 whitespace-nowrap"
                 >
                   Change decision
                 </button>
@@ -374,7 +378,8 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                     setFormError('');
                     setMode('evidence');
                   }}
-                  className="rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs font-medium text-[#171C1A] hover:bg-[#F3F5F4] whitespace-nowrap"
+                  disabled={isSavedRun}
+                  className="rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs font-medium text-[#171C1A] hover:bg-[#F3F5F4] disabled:opacity-50 whitespace-nowrap"
                 >
                   Ask for more evidence
                 </button>

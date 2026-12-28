@@ -1,14 +1,15 @@
 import React from 'react';
-import { Play, ArrowRight } from 'lucide-react';
+import { Play, PlusCircle, ArrowRight } from 'lucide-react';
 import { getMerchantById, getOfferById } from '../agent/dataLoader';
 import { formatRs } from '../agent/rules';
-import type { CaseState, Dispute } from '../types';
+import type { CaseState, Dispute, SessionDispute } from '../types';
 
 interface CaseQueueViewProps {
-  disputes: Dispute[];
+  disputes: SessionDispute[];
   caseStates: Record<string, CaseState>;
   onOpenCase: (id: string) => void;
   onRunCase: (id: string) => void;
+  onNewDispute?: () => void;
 }
 
 const STATUS_LABELS: Record<CaseState['status'], string> = {
@@ -25,6 +26,7 @@ export const CaseQueueView: React.FC<CaseQueueViewProps> = ({
   caseStates,
   onOpenCase,
   onRunCase,
+  onNewDispute,
 }) => {
   const totalCases = disputes.length;
   const analyzedCount = disputes.filter((d) => Boolean(caseStates[d.id]?.activeResult)).length;
@@ -69,6 +71,16 @@ export const CaseQueueView: React.FC<CaseQueueViewProps> = ({
               {approvedCount}/{totalCases}
             </span>
           </div>
+          {onNewDispute && (
+            <button
+              type="button"
+              onClick={onNewDispute}
+              className="inline-flex items-center gap-1.5 rounded bg-[#0F5C56] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B4A45] whitespace-nowrap"
+            >
+              <PlusCircle className="h-3.5 w-3.5" />
+              New dispute
+            </button>
+          )}
         </div>
       </div>
 
@@ -94,6 +106,11 @@ export const CaseQueueView: React.FC<CaseQueueViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5B6662]">
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-bold text-[#171C1A]">{d.id}</span>
+                    {d.isSessionCreated && (
+                      <span className="rounded bg-[#EAF3F2] px-1.5 py-0.5 text-[10px] font-medium text-[#0F5C56]">
+                        Created in this session
+                      </span>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span>Stage {state?.stage ?? 1}</span>
                     <span aria-hidden="true">·</span>

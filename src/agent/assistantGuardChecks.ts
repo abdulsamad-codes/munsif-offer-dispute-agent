@@ -1,0 +1,134 @@
+import {
+  createGeminiPostHandler,
+  createUsageTracker,
+  type GuardResponse,
+} from '../../server/geminiGuard';
+import { getDisputeById } from './dataLoader';
+import {
+  canApproveProposedAction,
+  runWhatIfTool,
+  validateAssistantPlan,
+} from './assistant';
+import type { TestCheckItem } from '../types';
+
+export async function runAssistantAndGuardChecks(): Promise<TestCheckItem[]> {
+  const checks: TestCheckItem[] = [];
+  const d01 = getDisputeById('D-01')!;
+  const beforeSnapshot = JSON.stringify(d01);
+
+  // 1. what_if on D-01 with 2026-12-17 23:55 makes valid_days Pass and leaves real case unchanged
+  try {
+    const sim = runWhatIfTool(d01, 1, null, {
+      printed_date: '2026-12-17',
+      printed_time: '23:55',
+    });
+    const validDaysAfter = sim.after.conditions.find((c) => c.condition === 'valid_days')?.status ?? 'missing';
+    const unchanged = JSON.stringify(d01) === beforeSnapshot;
+    checks.push({
+      name: 'what_if D-01 Thu 23:55 -> valid_days Pass (real case unchanged)',
+      expected: 'Pass, unchanged',
+      actual: `${validDaysAfter}, ${unchanged ? 'unchanged' : 'mutated'}`,
+      passed: validDaysAfter === 'Pass' && unchanged,
+    });
+  } catch (err) {
+    checks.push({
+      name: 'what_if D-01 Thu 23:55 -> valid_days Pass (real case unchanged)',
+      expected: 'Pass, unchanged',
+      actual: err instanceof Error ? err.message : String(err),
+      passed: false,
+    });
+  }
+
+  // 2. what_if on D-01 with 2026-12-18 00:20 makes valid_days Fail
+  try {
+    const sim = runWhatIfTool(d01, 1, null, {
+      printed_date: '2026-12-18',
+      printed_time: '00:20',
+    });
+    const validDaysAfter = sim.after.conditions.find((c) => c.condition === 'valid_days')?.status ?? 'missing';
+    checks.push({
+      name: 'what_if D-01 Fri 00:20 -> valid_days Fail',
+      expected: 'Fail',
+      actual: validDaysAfter,
+      passed: validDaysAfter === 'Fail',
+    });
+  } catch (err) {
+    checks.push({
+      name: 'what_if D-01 Fri 00:20 -> valid_days Fail',
+      expected: 'Fail',
+      actual: err instanceof Error ? err.message : String(err),
+      passed: false,
+    });
+  }
+
+  // 3. Assistant plan validator drops unknown tool and cuts 5 tool calls to 3
+  const plan = validateAssistantPlan({
+    intent: 'explain',
+    tool_calls: [
+      { tool: 'get_offer_terms', args: { offer_id: 'OFF-1' }, why: '1' },
+      { tool: 'hack_database', args: {}, why: 'unknown' },
+      { tool: 'get_evidence', args: { evidence_id: 'bill' }, why: '2' },
+      { tool: 'explain_amount', args: {}, why: '3' },
+      { tool: 'search_past_cases', args: {}, why: '4' },
+      { tool: 'what_if', args: {}, why: '5' },
+    ],
+    needs_case_change: false,
+  });
+  const hasUnknown = plan.tool_calls.some((c) => (c.tool as string) === 'hack_database');
+  const hasCorrection = Boolean(plan.planCorrectionNotice?.includes('Plan corrected by rules'));
+  checks.push({
+    name: 'Plan validator drops unknown tool and cuts 5 calls to 3',
+    expected: '3 tools, no unknown, correction notice',
+    actual: `${plan.tool_calls.length} tools, unknown=${hasUnknown}, notice=${hasCorrection}`,
+    passed: plan.tool_calls.length === 3 && !hasUnknown && hasCorrection,
+  });
+
+  // 4. Proposed change_decision without a typed reason cannot be approved
+  const approvalCheck = canApproveProposedAction(
+    {
+      type: 'change_decision',
+      details: { outcome: 'merchant', amount_rs: 0 },
+      reason: 'Model suggested change',
+    },
+    '   '
+  );
+  checks.push({
+    name: 'Proposed change_decision without typed reason blocked',
+    expected: 'allowed=false',
+    actual: `allowed=${approvalCheck.allowed}`,
+    passed: approvalCheck.allowed === false,
+  });
+
+  // 5. Server rejects unknown step name with 400 (direct handler test, no network)
+  let statusCode = 0;
+  let responseBody: unknown = null;
+  const handler = createGeminiPostHandler({
+    tracker: createUsageTracker(),
+    executeGemini: async () => ({ ok: true }),
+    logError: () => {},
+  });
+  const mockRes: GuardResponse = {
+    status(code: number) {
+      statusCode = code;
+      return mockRes;
+    },
+    json(payload: unknown) {
+      responseBody = payload;
+    },
+  };
+  await handler(
+    {
+      body: { step: 'unknown_step_xyz', parts: [{ text: 'hi' }] },
+      headers: { 'x-forwarded-for': '127.0.0.1' },
+    },
+    mockRes
+  );
+  checks.push({
+    name: 'Server handler rejects unknown step with 400',
+    expected: 'HTTP 400',
+    actual: `HTTP ${statusCode} (${JSON.stringify(responseBody)})`,
+    passed: statusCode === 400,
+  });
+
+  return checks;
+}

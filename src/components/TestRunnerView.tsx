@@ -1,19 +1,23 @@
 import React, { useState } from 'react';
-import { Check, CheckCircle2, Copy, Play, RefreshCw, XCircle } from 'lucide-react';
-import type { TestCaseResult } from '../types';
+import { Check, CheckCircle2, Copy, Download, Play, RefreshCw, XCircle } from 'lucide-react';
+import type { TestCaseResult, TestCheckItem } from '../types';
 
 interface TestRunnerViewProps {
   results: TestCaseResult[];
+  assistantGuardChecks: TestCheckItem[];
   running: boolean;
   currentTestLabel: string;
   onRunAll: () => void;
+  onExportSavedRuns?: () => void;
 }
 
 export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
   results,
+  assistantGuardChecks,
   running,
   currentTestLabel,
   onRunAll,
+  onExportSavedRuns,
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -22,6 +26,10 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
     (sum, r) => sum + r.checks.filter((c) => c.passed).length,
     0
   );
+  const canExportSavedRuns =
+    Boolean(onExportSavedRuns) &&
+    results.length === 5 &&
+    results.every((r) => r.passedAll && Boolean(r.runResult));
 
   const buildMarkdownTable = (): string => {
     const lines = [
@@ -39,6 +47,23 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
     }
     lines.push('');
     lines.push(`**Summary:** ${passedChecks}/${totalChecks} checks passed across ${results.length} test runs.`);
+
+    if (assistantGuardChecks.length > 0) {
+      lines.push('');
+      lines.push('### Assistant and guard checks');
+      lines.push('');
+      lines.push('| Check | Expected | Actual | Result |');
+      lines.push('| :--- | :--- | :--- | :---: |');
+      for (const c of assistantGuardChecks) {
+        const cleanExp = c.expected.replace(/\|/g, '/');
+        const cleanAct = c.actual.replace(/\|/g, '/');
+        lines.push(`| ${c.name} | ${cleanExp} | ${cleanAct} | ${c.passed ? 'Pass' : 'Fail'} |`);
+      }
+      const agPassed = assistantGuardChecks.filter((c) => c.passed).length;
+      lines.push('');
+      lines.push(`**Assistant & guard summary:** ${agPassed}/${assistantGuardChecks.length} checks passed.`);
+    }
+
     return lines.join('\n');
   };
 
@@ -71,7 +96,17 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canExportSavedRuns && (
+            <button
+              type="button"
+              onClick={onExportSavedRuns}
+              className="inline-flex items-center gap-1.5 rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs font-medium text-[#171C1A] hover:bg-[#F3F5F4] whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export saved runs
+            </button>
+          )}
           {results.length > 0 && (
             <button
               type="button"
@@ -190,6 +225,59 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {assistantGuardChecks.length > 0 && (
+        <div className="rounded-lg border border-[#DFE3E0] bg-white overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE3E0] bg-[#F8F9F8] px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs">
+              {assistantGuardChecks.every((c) => c.passed) ? (
+                <CheckCircle2 className="h-4 w-4 text-[#166534]" />
+              ) : (
+                <XCircle className="h-4 w-4 text-[#B91C1C]" />
+              )}
+              <span className="font-semibold text-[#171C1A]">Assistant and guard checks</span>
+              <span className="text-[11px] text-[#5B6662]">(code only, no Gemini)</span>
+            </div>
+            <span
+              className={`font-mono text-[11px] font-semibold ${
+                assistantGuardChecks.every((c) => c.passed) ? 'text-[#166534]' : 'text-[#B91C1C]'
+              }`}
+            >
+              {assistantGuardChecks.filter((c) => c.passed).length}/{assistantGuardChecks.length} passed
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#DFE3E0] text-[11px] font-semibold text-[#5B6662]">
+                <tr>
+                  <th className="px-4 py-2">Check</th>
+                  <th className="px-4 py-2">Expected</th>
+                  <th className="px-4 py-2">Actual</th>
+                  <th className="px-4 py-2 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DFE3E0]">
+                {assistantGuardChecks.map((c, idx) => (
+                  <tr key={idx} className={!c.passed ? 'bg-[#FEF2F2]/60' : ''}>
+                    <td className="px-4 py-2 font-medium text-[#171C1A] whitespace-nowrap">
+                      {c.name}
+                    </td>
+                    <td className="px-4 py-2 font-mono text-[#5B6662]">{c.expected}</td>
+                    <td className="px-4 py-2 font-mono text-[#171C1A]">{c.actual}</td>
+                    <td
+                      className={`px-4 py-2 text-right font-mono font-semibold whitespace-nowrap ${
+                        c.passed ? 'text-[#166534]' : 'text-[#B91C1C]'
+                      }`}
+                    >
+                      {c.passed ? 'Pass' : 'Fail'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

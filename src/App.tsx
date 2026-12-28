@@ -8,7 +8,19 @@ import {
   RotateCcw,
   Settings,
 } from 'lucide-react';
-import { DISPUTES, MERCHANTS, PAST_CASES, getCustomerById, getDisputeById, getMerchantById, getOfferById } from './agent/dataLoader';
+import {
+  DISPUTES,
+  MERCHANTS,
+  PAST_CASES,
+  clearSessionBills,
+  getCustomerById,
+  getDisputeById,
+  getMerchantById,
+  getOfferById,
+  registerSessionBill,
+} from './agent/dataLoader';
+import { askMunsifQuestion, MAX_QUESTIONS_PER_CASE } from './agent/assistant';
+import { runAssistantAndGuardChecks } from './agent/assistantGuardChecks';
 import { findRepeatedProblems, formatRs } from './agent/rules';
 import { runCase } from './agent/runCase';
 import { generatePreventionIdeaTool } from './agent/tools/geminiTools';
@@ -18,19 +30,26 @@ import {
   setSimulateGeminiError,
 } from './services/gemini';
 import { AgentTrail } from './components/AgentTrail';
+import { AskMunsifPanel } from './components/AskMunsifPanel';
 import { CaseQueueView } from './components/CaseQueueView';
 import { DecisionCard } from './components/DecisionCard';
 import { EvidenceTabs } from './components/EvidenceTabs';
 import { InsightsView } from './components/InsightsView';
 import { MockInboxView } from './components/MockInboxView';
+import { NewDisputeModal } from './components/NewDisputeModal';
 import { TestRunnerView } from './components/TestRunnerView';
 import { WhatChangedPanel } from './components/WhatChangedPanel';
 import type {
+  AssistantCaseChat,
+  AssistantProposedAction,
   CaseRunResult,
   CaseState,
   Dispute,
   InboxMessage,
   RepeatedProblemGroup,
+  SavedRunEntry,
+  ServerInfo,
+  SessionDispute,
   TestCaseResult,
   TestCheckItem,
 } from './types';
@@ -212,14 +231,74 @@ export default function App() {
 
   // Test runner state
   const [testResults, setTestResults] = useState<TestCaseResult[]>([]);
+  const [assistantGuardChecks, setAssistantGuardChecks] = useState<TestCheckItem[]>([]);
   const [testsRunning, setTestsRunning] = useState(false);
   const [currentTestLabel, setCurrentTestLabel] = useState('');
+
+  // Server status chip (/api/info + /healthz)
+  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+  const [healthOk, setHealthOk] = useState<boolean>(true);
+
+  // In-memory Ask Munsif chats (never persisted to localStorage)
+  const [assistantChats, setAssistantChats] = useState<Record<string, AssistantCaseChat>>({});
+
+  // In-memory session-created disputes (D-NEW-1, D-NEW-2...)
+  const [sessionDisputes, setSessionDisputes] = useState<SessionDispute[]>([]);
+  const [showNewDisputeModal, setShowNewDisputeModal] = useState(false);
+
+  // Saved runs fallback
+  const [savedRuns, setSavedRuns] = useState<Record<string, SavedRunEntry>>({});
+  const [runFailureByCase, setRunFailureByCase] = useState<Record<string, string>>({});
+  const [viewingSavedRunByCase, setViewingSavedRunByCase] = useState<Record<string, string>>({});
 
   useEffect(() => {
     registerSimulateErrorListener(() => {
       setSimulateError(false);
     });
     return () => registerSimulateErrorListener(null);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const checkStatus = async () => {
+      try {
+        const [hRes, iRes] = await Promise.all([fetch('/healthz'), fetch('/api/info')]);
+        if (!active) return;
+        setHealthOk(hRes.ok);
+        if (iRes.ok) {
+          const info = (await iRes.json()) as ServerInfo;
+          setServerInfo(info);
+        }
+      } catch {
+        if (active) setHealthOk(false);
+      }
+    };
+    void checkStatus();
+    const timer = setInterval(() => void checkStatus(), 30_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/saved-runs/saved-runs.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: SavedRunEntry[] | null) => {
+        if (!active || !Array.isArray(data)) return;
+        const map: Record<string, SavedRunEntry> = {};
+        for (const entry of data) {
+          if (entry && entry.key && entry.runResult) {
+            map[entry.key] = entry;
+          }
+        }
+        setSavedRuns(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -238,25 +317,67 @@ export default function App() {
 
   const handleResetWorkspace = () => {
     localStorage.removeItem(STORAGE_KEY);
+    clearSessionBills();
+    setSessionDisputes([]);
+    setAssistantChats({});
+    setRunFailureByCase({});
+    setViewingSavedRunByCase({});
     setCaseStates(buildInitialCaseStates());
     setInbox([]);
     setIdeaCache({});
     setTestResults([]);
+    setAssistantGuardChecks([]);
     setShowWhatChanged(false);
     setSettingsOpen(false);
     setScreen('queue');
   };
 
-  const selectedDispute = getDisputeById(selectedCaseId) ?? DISPUTES[0];
+  const allDisputes: SessionDispute[] = useMemo(
+    () => [...DISPUTES, ...sessionDisputes],
+    [sessionDisputes]
+  );
+
+  const findDispute = useCallback(
+    (id: string): SessionDispute | undefined =>
+      getDisputeById(id) ?? sessionDisputes.find((d) => d.id === id),
+    [sessionDisputes]
+  );
+
+  const selectedDispute = findDispute(selectedCaseId) ?? DISPUTES[0];
   const selectedCaseState = caseStates[selectedDispute.id];
 
   const runDisputeAgent = useCallback(
-    async (disputeId: string, stage: 1 | 2) => {
-      const dispute = getDisputeById(disputeId);
+    async (
+      disputeId: string,
+      stage: 1 | 2,
+      overrideState?: { customBillDataUrl?: string; customBillFileName?: string }
+    ) => {
+      const dispute = findDispute(disputeId);
       if (!dispute) return;
 
-      const current = caseStates[disputeId];
+      const current = caseStates[disputeId] ?? {
+        disputeId,
+        stage: 1,
+        status: 'unreviewed' as const,
+        stage1Result: null,
+        stage2Result: null,
+        activeResult: null,
+        auditLog: [],
+      };
       const prevStage1 = stage === 2 ? current.stage1Result : null;
+      const billUrl = overrideState?.customBillDataUrl ?? (stage === 1 ? current.customBillDataUrl : undefined);
+      const billName = overrideState?.customBillFileName ?? (stage === 1 ? current.customBillFileName : undefined);
+
+      setRunFailureByCase((prev) => {
+        const next = { ...prev };
+        delete next[disputeId];
+        return next;
+      });
+      setViewingSavedRunByCase((prev) => {
+        const next = { ...prev };
+        delete next[disputeId];
+        return next;
+      });
 
       // Mark previous approval superseded in audit log if re-running Stage 2
       const supersedeAudit = stage === 2
@@ -305,8 +426,8 @@ export default function App() {
           dispute,
           stage,
           previousRun: prevStage1,
-          customBillDataUrl: stage === 1 ? current.customBillDataUrl : undefined,
-          customBillFileName: stage === 1 ? current.customBillFileName : undefined,
+          customBillDataUrl: billUrl,
+          customBillFileName: billName,
           onStepUpdate: (steps, livePartial) => {
             setCaseStates((prev) => ({
               ...prev,
@@ -353,11 +474,19 @@ export default function App() {
           },
         }));
 
+        if (result.failedGeminiSteps.length > 0) {
+          const failedErr =
+            result.steps.find((s) => s.status === 'failed')?.error ??
+            `Gemini failed on: ${result.failedGeminiSteps.join(', ')}`;
+          setRunFailureByCase((prev) => ({ ...prev, [disputeId]: failedErr }));
+        }
+
         if (stage === 2) {
           setShowWhatChanged(true);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        setRunFailureByCase((prev) => ({ ...prev, [disputeId]: msg }));
         setCaseStates((prev) => ({
           ...prev,
           [disputeId]: {
@@ -378,8 +507,243 @@ export default function App() {
         }));
       }
     },
-    [caseStates]
+    [caseStates, findDispute]
   );
+
+  const handleCreateNewDispute = (
+    newDispute: SessionDispute,
+    customBillDataUrl?: string,
+    customBillFileName?: string
+  ) => {
+    if (newDispute.sessionBill) {
+      registerSessionBill(newDispute.sessionBill);
+    }
+    setSessionDisputes((prev) => [...prev, newDispute]);
+    setCaseStates((prev) => ({
+      ...prev,
+      [newDispute.id]: {
+        disputeId: newDispute.id,
+        stage: 1,
+        status: 'unreviewed',
+        stage1Result: null,
+        stage2Result: null,
+        activeResult: null,
+        customBillDataUrl,
+        customBillFileName,
+        auditLog: [],
+      },
+    }));
+    setShowNewDisputeModal(false);
+    setSelectedCaseId(newDispute.id);
+    setShowWhatChanged(false);
+    setScreen('case');
+    void runDisputeAgent(newDispute.id, 1, { customBillDataUrl, customBillFileName });
+  };
+
+  const handleAskMunsif = async (question: string) => {
+    const disputeId = selectedDispute.id;
+    const currentChat = assistantChats[disputeId] ?? {
+      messages: [],
+      questionsUsed: 0,
+      loading: false,
+    };
+    if (currentChat.loading || currentChat.questionsUsed >= MAX_QUESTIONS_PER_CASE) return;
+
+    const userMsg = {
+      id: `u-${Date.now()}`,
+      role: 'user' as const,
+      text: question,
+      timestamp: new Date().toISOString(),
+    };
+
+    setAssistantChats((prev) => ({
+      ...prev,
+      [disputeId]: {
+        messages: [...(prev[disputeId]?.messages ?? []), userMsg],
+        questionsUsed: (prev[disputeId]?.questionsUsed ?? 0) + 1,
+        loading: true,
+      },
+    }));
+
+    try {
+      const reply = await askMunsifQuestion({
+        question,
+        dispute: selectedDispute,
+        stage: selectedCaseState.stage,
+        activeResult: selectedCaseState.activeResult,
+      });
+      setAssistantChats((prev) => ({
+        ...prev,
+        [disputeId]: {
+          ...(prev[disputeId] ?? { messages: [], questionsUsed: 1, loading: false }),
+          messages: [...(prev[disputeId]?.messages ?? []), reply],
+          loading: false,
+        },
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAssistantChats((prev) => ({
+        ...prev,
+        [disputeId]: {
+          ...(prev[disputeId] ?? { messages: [], questionsUsed: 1, loading: false }),
+          messages: [
+            ...(prev[disputeId]?.messages ?? []),
+            {
+              id: `err-${Date.now()}`,
+              role: 'assistant',
+              text: '',
+              timestamp: new Date().toISOString(),
+              error: msg,
+            },
+          ],
+          loading: false,
+        },
+      }));
+    }
+  };
+
+  const updateAssistantActionStatus = (
+    disputeId: string,
+    messageId: string,
+    status: 'approved' | 'dismissed'
+  ) => {
+    setAssistantChats((prev) => {
+      const chat = prev[disputeId];
+      if (!chat) return prev;
+      return {
+        ...prev,
+        [disputeId]: {
+          ...chat,
+          messages: chat.messages.map((m) =>
+            m.id === messageId && m.proposedAction
+              ? { ...m, proposedAction: { ...m.proposedAction, status } }
+              : m
+          ),
+        },
+      };
+    });
+  };
+
+  const handleApproveAssistantAction = (
+    messageId: string,
+    action: AssistantProposedAction,
+    typedReason: string
+  ) => {
+    const disputeId = selectedDispute.id;
+    const res = selectedCaseState.activeResult;
+    const stage = res?.stage ?? selectedCaseState.stage;
+
+    if (action.type === 'change_decision') {
+      const rawOutcome = action.details.outcome;
+      const outcome: 'customer' | 'merchant' | 'split' | 'need more evidence' =
+        rawOutcome === 'customer' ||
+        rawOutcome === 'merchant' ||
+        rawOutcome === 'split' ||
+        rawOutcome === 'need more evidence'
+          ? rawOutcome
+          : 'need more evidence';
+      const amountRs = Math.max(0, Math.round(Number(action.details.amount_rs) || 0));
+      handleChangeDecision(outcome, amountRs, typedReason);
+    } else if (action.type === 'request_evidence') {
+      const note =
+        typeof action.details.note === 'string' && action.details.note.trim()
+          ? action.details.note.trim()
+          : action.reason;
+      handleAskMoreEvidence(note);
+    } else if (action.type === 'use_redrafted_message') {
+      const to = action.details.to === 'merchant' ? 'merchant' : 'customer';
+      const newText = typeof action.details.message === 'string' ? action.details.message : '';
+      const newLang = typeof action.details.language === 'string' ? action.details.language : undefined;
+      if (newText && res) {
+        setCaseStates((prev) => {
+          const st = prev[disputeId];
+          if (!st?.activeResult) return prev;
+          const prevMsgs = st.activeResult.messages ?? {
+            customer_language: selectedDispute.customer_statement.language,
+            customer_message: '',
+            merchant_message: '',
+          };
+          const updatedMsgs = {
+            ...prevMsgs,
+            ...(to === 'customer'
+              ? {
+                  customer_message: newText,
+                  customer_language: newLang ?? prevMsgs.customer_language,
+                }
+              : { merchant_message: newText }),
+          };
+          return {
+            ...prev,
+            [disputeId]: {
+              ...st,
+              activeResult: {
+                ...st.activeResult,
+                messages: updatedMsgs,
+              },
+              auditLog: [
+                {
+                  id: `aud-${Date.now()}-draft`,
+                  who: 'Human reviewer',
+                  what: `Approved Ask Munsif redrafted ${to} message (draft updated, not sent yet)`,
+                  when: new Date().toISOString(),
+                  reason: action.reason,
+                  stage,
+                },
+                ...st.auditLog,
+              ],
+            },
+          };
+        });
+      }
+    }
+
+    updateAssistantActionStatus(disputeId, messageId, 'approved');
+  };
+
+  const handleDismissAssistantAction = (messageId: string, action: AssistantProposedAction) => {
+    const disputeId = selectedDispute.id;
+    const stage = selectedCaseState.activeResult?.stage ?? selectedCaseState.stage;
+    updateAssistantActionStatus(disputeId, messageId, 'dismissed');
+    setCaseStates((prev) => ({
+      ...prev,
+      [disputeId]: {
+        ...prev[disputeId],
+        auditLog: [
+          {
+            id: `aud-${Date.now()}-dismiss`,
+            who: 'Human reviewer',
+            what: `Dismissed Ask Munsif proposal (${action.type.replace(/_/g, ' ')})`,
+            when: new Date().toISOString(),
+            reason: action.reason,
+            stage,
+          },
+          ...prev[disputeId].auditLog,
+        ],
+      },
+    }));
+  };
+
+  const handleExportSavedRuns = () => {
+    const savedAt = new Date().toISOString();
+    const bundle: SavedRunEntry[] = testResults
+      .filter((r) => Boolean(r.runResult))
+      .map((r) => ({
+        key: r.key,
+        disputeId: r.disputeId,
+        stage: r.stage,
+        savedAt,
+        runResult: r.runResult!,
+      }));
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'saved-runs.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const handleOpenCase = (id: string) => {
     setSelectedCaseId(id);
@@ -678,6 +1042,10 @@ export default function App() {
       setTestResults([...accumulated]);
     }
 
+    setCurrentTestLabel('Assistant and guard checks (code only)');
+    const agChecks = await runAssistantAndGuardChecks();
+    setAssistantGuardChecks(agChecks);
+
     setCurrentTestLabel('');
     setTestsRunning(false);
   };
@@ -730,8 +1098,22 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single primary settings action */}
-          <div className="relative shrink-0">
+          {/* Zone 3: Status chip & Settings action */}
+          <div className="relative flex items-center gap-2 shrink-0">
+            <div
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[#DFE3E0] bg-[#F8F9F8] px-2.5 py-1 text-[11px] font-medium text-[#171C1A]"
+              title={
+                serverInfo
+                  ? `Platform: ${serverInfo.platform} · Location: ${serverInfo.location} · Calls last hour: ${serverInfo.calls_last_hour}`
+                  : 'Checking server status'
+              }
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${healthOk ? 'bg-[#16A34A]' : 'bg-[#DC2626]'}`}
+                aria-label={healthOk ? 'Server healthy' : 'Server unreachable'}
+              />
+              <span>Gemini on Vertex AI · {serverInfo?.model ?? 'gemini-3.5-flash-lite'}</span>
+            </div>
             <button
               type="button"
               onClick={() => setSettingsOpen((o) => !o)}
@@ -786,10 +1168,11 @@ export default function App() {
       <main className="mx-auto max-w-[1440px] px-6 py-6">
         {screen === 'queue' && (
           <CaseQueueView
-            disputes={DISPUTES}
+            disputes={allDisputes}
             caseStates={caseStates}
             onOpenCase={handleOpenCase}
             onRunCase={handleRunFromQueue}
+            onNewDispute={() => setShowNewDisputeModal(true)}
           />
         )}
 
@@ -876,42 +1259,120 @@ export default function App() {
                 />
               )}
 
+            {/* Saved run fallback banner */}
+            {(() => {
+              const savedKey = `${selectedDispute.id}-s${selectedCaseState.stage}`;
+              const savedEntry = savedRuns[savedKey];
+              const liveErr = runFailureByCase[selectedDispute.id];
+              const viewingSavedKey = viewingSavedRunByCase[selectedDispute.id];
+              const viewingSaved = viewingSavedKey ? savedRuns[viewingSavedKey] : undefined;
+
+              return (
+                <>
+                  {liveErr && savedEntry && !viewingSaved && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F59E0B]/40 bg-[#FFFBEB] px-4 py-2.5 text-xs text-[#92400E]">
+                      <span>Live run encountered a Gemini/server error ({liveErr}).</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setViewingSavedRunByCase((prev) => ({
+                            ...prev,
+                            [selectedDispute.id]: savedKey,
+                          }))
+                        }
+                        className="rounded border border-[#92400E]/40 bg-white px-2.5 py-1 font-medium text-[#92400E] hover:bg-[#FEF3C7]"
+                      >
+                        Show saved run
+                      </button>
+                    </div>
+                  )}
+                  {viewingSaved && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F59E0B]/50 bg-[#FFFBEB] px-4 py-2.5 text-xs font-medium text-[#92400E]">
+                      <span>
+                        Saved run from {new Date(viewingSaved.savedAt).toLocaleString()}, not live. Approve buttons are disabled.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setViewingSavedRunByCase((prev) => {
+                            const next = { ...prev };
+                            delete next[selectedDispute.id];
+                            return next;
+                          })
+                        }
+                        className="rounded border border-[#92400E]/40 bg-white px-2.5 py-1 text-[11px] font-medium text-[#92400E] hover:bg-[#FEF3C7]"
+                      >
+                        Exit saved run
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
             {/* 3-column workbench */}
-            <div className="grid items-start gap-4 lg:grid-cols-12">
-              <div className="lg:col-span-4 space-y-2">
-                <h2 className="text-xs font-semibold text-[#5B6662]">Evidence</h2>
-                <EvidenceTabs
-                  dispute={selectedDispute}
-                  stage={selectedCaseState.stage}
-                  activeResult={selectedCaseState.activeResult}
-                  customBillDataUrl={selectedCaseState.customBillDataUrl}
-                  customBillFileName={selectedCaseState.customBillFileName}
-                  onUploadBill={handleUploadBill}
-                  onClearCustomBill={handleClearCustomBill}
-                />
-              </div>
+            {(() => {
+              const viewingSavedKey = viewingSavedRunByCase[selectedDispute.id];
+              const viewingSaved = viewingSavedKey ? savedRuns[viewingSavedKey] : undefined;
+              const displayedResult = viewingSaved ? viewingSaved.runResult : selectedCaseState.activeResult;
+              const isSavedRun = Boolean(viewingSaved);
 
-              <div className="lg:col-span-4 space-y-2">
-                <h2 className="text-xs font-semibold text-[#5B6662]">Agent trail</h2>
-                <AgentTrail
-                  steps={selectedCaseState.activeResult?.steps ?? []}
-                  waitingFor={selectedCaseState.activeResult?.waitingFor ?? []}
-                  isRunning={selectedCaseState.status === 'running'}
-                />
-              </div>
+              return (
+                <>
+                  <div className="grid items-start gap-4 lg:grid-cols-12">
+                    <div className="lg:col-span-4 space-y-2">
+                      <h2 className="text-xs font-semibold text-[#5B6662]">Evidence</h2>
+                      <EvidenceTabs
+                        dispute={selectedDispute}
+                        stage={selectedCaseState.stage}
+                        activeResult={displayedResult}
+                        customBillDataUrl={selectedCaseState.customBillDataUrl}
+                        customBillFileName={selectedCaseState.customBillFileName}
+                        onUploadBill={handleUploadBill}
+                        onClearCustomBill={handleClearCustomBill}
+                      />
+                    </div>
 
-              <div className="lg:col-span-4 space-y-2">
-                <h2 className="text-xs font-semibold text-[#5B6662]">Decision & audit</h2>
-                <DecisionCard
-                  dispute={selectedDispute}
-                  caseState={selectedCaseState}
-                  activeResult={selectedCaseState.activeResult}
-                  onApprove={handleApprove}
-                  onChangeDecision={handleChangeDecision}
-                  onAskMoreEvidence={handleAskMoreEvidence}
-                />
-              </div>
-            </div>
+                    <div className="lg:col-span-4 space-y-2">
+                      <h2 className="text-xs font-semibold text-[#5B6662]">Agent trail</h2>
+                      <AgentTrail
+                        steps={displayedResult?.steps ?? []}
+                        waitingFor={displayedResult?.waitingFor ?? []}
+                        isRunning={selectedCaseState.status === 'running' && !isSavedRun}
+                      />
+                    </div>
+
+                    <div className="lg:col-span-4 space-y-2">
+                      <h2 className="text-xs font-semibold text-[#5B6662]">Decision & audit</h2>
+                      <DecisionCard
+                        dispute={selectedDispute}
+                        caseState={selectedCaseState}
+                        activeResult={displayedResult}
+                        isSavedRun={isSavedRun}
+                        onApprove={handleApprove}
+                        onChangeDecision={handleChangeDecision}
+                        onAskMoreEvidence={handleAskMoreEvidence}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Ask Munsif Case Assistant */}
+                  <AskMunsifPanel
+                    dispute={selectedDispute}
+                    chat={
+                      assistantChats[selectedDispute.id] ?? {
+                        messages: [],
+                        questionsUsed: 0,
+                        loading: false,
+                      }
+                    }
+                    onAsk={(q) => void handleAskMunsif(q)}
+                    onApproveAction={handleApproveAssistantAction}
+                    onDismissAction={handleDismissAssistantAction}
+                  />
+                </>
+              );
+            })()}
           </div>
         )}
 
@@ -924,12 +1385,22 @@ export default function App() {
         {screen === 'tests' && (
           <TestRunnerView
             results={testResults}
+            assistantGuardChecks={assistantGuardChecks}
             running={testsRunning}
             currentTestLabel={currentTestLabel}
             onRunAll={handleRunAllTests}
+            onExportSavedRuns={handleExportSavedRuns}
           />
         )}
       </main>
+
+      {showNewDisputeModal && (
+        <NewDisputeModal
+          nextNumber={sessionDisputes.length + 1}
+          onClose={() => setShowNewDisputeModal(false)}
+          onCreate={handleCreateNewDispute}
+        />
+      )}
     </div>
   );
 }

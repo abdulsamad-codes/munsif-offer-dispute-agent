@@ -480,3 +480,95 @@ export interface TestCaseResult {
   error?: string;
   runResult?: CaseRunResult;
 }
+
+export interface ServerInfo {
+  model: string;
+  location: string;
+  platform: 'Cloud Run' | 'local';
+  calls_last_hour: number;
+}
+
+export type AssistantToolName =
+  | 'get_offer_terms'
+  | 'get_evidence'
+  | 'search_past_cases'
+  | 'explain_amount'
+  | 'what_if'
+  | 'draft_reply';
+
+export type AssistantIntent = 'explain' | 'what_if' | 'draft' | 'action' | 'other';
+
+export interface AssistantPlannedToolCall {
+  tool: AssistantToolName;
+  args: Record<string, unknown>;
+  why: string;
+}
+
+export interface AssistantPlan {
+  intent: AssistantIntent;
+  tool_calls: AssistantPlannedToolCall[];
+  needs_case_change: boolean;
+  planCorrectionNotice?: string;
+}
+
+export interface AssistantToolCallRecord {
+  tool: AssistantToolName;
+  why: string;
+  args: Record<string, unknown>;
+  output: unknown;
+  durationMs: number;
+  error?: string;
+}
+
+export type AssistantProposedActionType =
+  | 'change_decision'
+  | 'request_evidence'
+  | 'use_redrafted_message';
+
+export interface AssistantProposedAction {
+  type: AssistantProposedActionType;
+  details: Record<string, unknown>;
+  reason: string;
+  status?: 'pending' | 'approved' | 'dismissed';
+}
+
+export interface AssistantQuotedTermResult {
+  term_id: string;
+  text: string;
+  verified: boolean;
+  actual_term_text: string | null;
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+  intent?: AssistantIntent;
+  planCorrectionNotice?: string;
+  toolCalls?: AssistantToolCallRecord[];
+  evidenceRefs?: string[];
+  quotedTerms?: AssistantQuotedTermResult[];
+  proposedAction?: AssistantProposedAction | null;
+  error?: string;
+}
+
+export interface AssistantCaseChat {
+  messages: AssistantMessage[];
+  questionsUsed: number;
+  loading: boolean;
+}
+
+export interface SavedRunEntry {
+  key: string;
+  disputeId: string;
+  stage: 1 | 2;
+  savedAt: string;
+  runResult: CaseRunResult;
+}
+
+export interface SessionDispute extends Dispute {
+  isSessionCreated?: boolean;
+  sessionBill?: BillRecord;
+}
+
