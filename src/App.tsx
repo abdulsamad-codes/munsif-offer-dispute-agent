@@ -2,11 +2,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRightLeft,
+  FileText,
+  MessageSquare,
+  Moon,
   Play,
   PlusCircle,
   RefreshCw,
   RotateCcw,
   Settings,
+  Sun,
+  X,
 } from 'lucide-react';
 import {
   DISPUTES,
@@ -36,6 +41,7 @@ import { DecisionCard } from './components/DecisionCard';
 import { EvidenceTabs } from './components/EvidenceTabs';
 import { InsightsView } from './components/InsightsView';
 import { MockInboxView } from './components/MockInboxView';
+import { GirihPatternOverlay, MunsifLogoMark } from './components/MunsifMark';
 import { NewDisputeModal } from './components/NewDisputeModal';
 import { TestRunnerView } from './components/TestRunnerView';
 import { WhatChangedPanel } from './components/WhatChangedPanel';
@@ -55,8 +61,23 @@ import type {
 } from './types';
 
 type Screen = 'queue' | 'case' | 'inbox' | 'insights' | 'tests';
+type MobileCaseTab = 'evidence' | 'agent' | 'decision';
 
 const STORAGE_KEY = 'munsif_workspace_v1';
+const THEME_STORAGE_KEY = 'munsif_theme_v1';
+
+function getInitialTheme(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
+  }
+  return 'light';
+}
 
 function buildInitialCaseStates(): Record<string, CaseState> {
   const map: Record<string, CaseState> = {};
@@ -250,6 +271,21 @@ export default function App() {
   const [savedRuns, setSavedRuns] = useState<Record<string, SavedRunEntry>>({});
   const [runFailureByCase, setRunFailureByCase] = useState<Record<string, string>>({});
   const [viewingSavedRunByCase, setViewingSavedRunByCase] = useState<Record<string, string>>({});
+
+  // Theme & responsive case layout state
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const [mobileCaseTab, setMobileCaseTab] = useState<MobileCaseTab>('agent');
+  const [showTabletEvidenceDrawer, setShowTabletEvidenceDrawer] = useState(false);
+  const [showMobileAskSheet, setShowMobileAskSheet] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
 
   useEffect(() => {
     registerSimulateErrorListener(() => {
@@ -1057,27 +1093,41 @@ export default function App() {
   const selectedOffer = getOfferById(selectedDispute.offer_id);
 
   return (
-    <div className="min-h-screen bg-[#F6F7F6] text-[#171C1A]">
-      {/* Exact 3-zone Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#DFE3E0] bg-white">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-8 px-6">
-          {/* Zone 1: Brand wordmark (single line) */}
+    <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-ink)]">
+      {/* Peshawar Header Band */}
+      <header className="sticky top-0 z-30 relative overflow-hidden border-b border-[var(--border-line)] bg-[var(--bg-surface)]">
+        <GirihPatternOverlay id="girih-header" />
+        <div className="relative mx-auto flex min-h-16 max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-2 sm:px-6">
+          {/* Zone 1: Brand mark & bilingual wordmark */}
           <button
             type="button"
             onClick={() => setScreen('queue')}
-            className="text-base font-bold tracking-tight text-[#171C1A] whitespace-nowrap shrink-0 hover:text-[#0F5C56] transition-colors"
+            className="flex items-center gap-2.5 text-left shrink-0 hover:opacity-90 transition-opacity"
           >
-            Munsif — offer dispute agent (mock data)
+            <MunsifLogoMark className="h-9 w-9 shrink-0" />
+            <div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-base font-bold tracking-tight text-[var(--text-ink)]">
+                  Munsif
+                </span>
+                <span className="font-urdu text-sm font-semibold text-[var(--color-primary)]" dir="rtl" lang="ur">
+                  منصف
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Fair decisions on offer disputes
+              </p>
+            </div>
           </button>
 
-          {/* Zone 2: Clean single-line text navigation links */}
-          <nav className="flex items-center gap-6 text-sm font-medium">
+          {/* Zone 2: Navigation tabs */}
+          <nav className="flex items-center gap-5 text-sm font-medium" aria-label="Primary navigation">
             {(
               [
-                { key: 'queue', label: 'Queue' },
-                { key: 'inbox', label: `Inbox${inbox.length > 0 ? ` (${inbox.length})` : ''}` },
+                { key: 'queue', label: 'Cases' },
                 { key: 'insights', label: 'Insights' },
-                { key: 'tests', label: 'Test runner' },
+                { key: 'inbox', label: `Inbox${inbox.length > 0 ? ` (${inbox.length})` : ''}` },
+                { key: 'tests', label: 'Tests' },
               ] as const
             ).map((navItem) => {
               const active = screen === navItem.key || (screen === 'case' && navItem.key === 'queue');
@@ -1086,10 +1136,10 @@ export default function App() {
                   key={navItem.key}
                   type="button"
                   onClick={() => setScreen(navItem.key)}
-                  className={`border-b-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`border-b-2 py-1.5 transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'border-[#0F5C56] text-[#0F5C56]'
-                      : 'border-transparent text-[#5B6662] hover:text-[#171C1A]'
+                      ? 'border-[var(--color-primary)] text-[var(--color-primary)] font-semibold'
+                      : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-ink)]'
                   }`}
                 >
                   {navItem.label}
@@ -1098,10 +1148,10 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Status chip & Settings action */}
+          {/* Zone 3: Status chip, Mock data badge, Theme toggle, Settings */}
           <div className="relative flex items-center gap-2 shrink-0">
             <div
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[#DFE3E0] bg-[#F8F9F8] px-2.5 py-1 text-[11px] font-medium text-[#171C1A]"
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-[var(--border-line)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-ink)]"
               title={
                 serverInfo
                   ? `Platform: ${serverInfo.platform} · Location: ${serverInfo.location} · Calls last hour: ${serverInfo.calls_last_hour}`
@@ -1109,18 +1159,33 @@ export default function App() {
               }
             >
               <span
-                className={`h-2 w-2 rounded-full ${healthOk ? 'bg-[#16A34A]' : 'bg-[#DC2626]'}`}
+                className={`h-2 w-2 rounded-full ${healthOk ? 'bg-emerald-500' : 'bg-red-500'}`}
                 aria-label={healthOk ? 'Server healthy' : 'Server unreachable'}
               />
               <span>Gemini on Vertex AI · {serverInfo?.model ?? 'gemini-3.5-flash-lite'}</span>
             </div>
+
+            <span className="hidden sm:inline-flex rounded-full border border-[var(--border-line)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)]">
+              Mock data
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] text-[var(--text-ink)] hover:bg-[var(--bg-subtle)]"
+            >
+              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </button>
+
             <button
               type="button"
               onClick={() => setSettingsOpen((o) => !o)}
-              className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              aria-label="Open settings"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 simulateError
-                  ? 'border-[#DC2626]/50 bg-[#FEF2F2] text-[#991B1B]'
-                  : 'border-[#DFE3E0] bg-white text-[#171C1A] hover:bg-[#F3F5F4]'
+                  ? 'border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300'
+                  : 'border-[var(--border-line)] bg-[var(--bg-surface)] text-[var(--text-ink)] hover:bg-[var(--bg-subtle)]'
               }`}
             >
               <Settings className="h-3.5 w-3.5" />
@@ -1128,31 +1193,31 @@ export default function App() {
             </button>
 
             {settingsOpen && (
-              <div className="absolute right-0 mt-2 w-72 rounded-lg border border-[#DFE3E0] bg-white p-4 shadow-lg space-y-3 z-40">
+              <div className="surface-card absolute right-0 top-full mt-2 w-72 p-4 shadow-lg space-y-3 z-40">
                 <div>
                   <label className="flex items-start gap-2.5 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={simulateError}
                       onChange={handleToggleSimulateError}
-                      className="mt-0.5 h-4 w-4 accent-[#0F5C56]"
+                      className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]"
                     />
                     <span className="text-xs">
-                      <span className="block font-semibold text-[#171C1A]">
+                      <span className="block font-semibold text-[var(--text-ink)]">
                         Simulate Gemini error
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-[#5B6662]">
+                      <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
                         When on, the next Gemini call fails on both attempts so you can see the retry and Senior review fallback.
                       </span>
                     </span>
                   </label>
                 </div>
 
-                <div className="border-t border-[#DFE3E0] pt-3">
+                <div className="border-t border-[var(--border-line)] pt-3">
                   <button
                     type="button"
                     onClick={handleResetWorkspace}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-[#DFE3E0] bg-white px-3 py-1.5 text-xs font-medium text-[#5B6662] hover:bg-[#F3F5F4] hover:text-[#171C1A]"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-ink)]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reset workspace
@@ -1177,38 +1242,48 @@ export default function App() {
         )}
 
         {screen === 'case' && (
-          <div className="space-y-4">
+          <div className="space-y-4 pb-24 md:pb-4">
             {/* Case toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DFE3E0] pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-line)] pb-4">
               <div className="min-w-0">
                 <button
                   type="button"
                   onClick={() => setScreen('queue')}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#5B6662] hover:text-[#0F5C56]"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--color-primary)]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  Back to queue
+                  Back to cases
                 </button>
                 <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <h1 className="text-xl font-bold tracking-tight text-[#171C1A]">
+                  <h1 className="text-xl font-bold tracking-tight text-[var(--text-ink)]">
                     <span className="font-mono">{selectedDispute.id}</span> · {selectedDispute.label}
                   </h1>
                 </div>
-                <p className="mt-0.5 text-xs text-[#5B6662]">
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   {selectedMerchant?.name} · {selectedOffer?.title} · Stage {selectedCaseState.stage} · Bill{' '}
                   <span className="font-mono">{selectedDispute.bill_no}</span>
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {/* Tablet-only Evidence drawer button */}
+                <button
+                  type="button"
+                  onClick={() => setShowTabletEvidenceDrawer(true)}
+                  className="hidden md:inline-flex xl:hidden items-center gap-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-ink)] hover:bg-[var(--bg-subtle)] whitespace-nowrap"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Evidence
+                </button>
+
                 {selectedCaseState.stage1Result && selectedCaseState.stage2Result && (
                   <button
                     type="button"
                     onClick={() => setShowWhatChanged((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded border px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap ${
                       showWhatChanged
-                        ? 'border-[#0F5C56] bg-[#EAF3F2] text-[#0F5C56]'
-                        : 'border-[#DFE3E0] bg-white text-[#171C1A] hover:bg-[#F3F5F4]'
+                        ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
+                        : 'border-[var(--border-line)] bg-[var(--bg-surface)] text-[var(--text-ink)] hover:bg-[var(--bg-subtle)]'
                     }`}
                   >
                     <ArrowRightLeft className="h-3.5 w-3.5" />
@@ -1220,7 +1295,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => void runDisputeAgent(selectedDispute.id, 2)}
-                    className="inline-flex items-center gap-1.5 rounded border border-[#0F5C56] bg-white px-3 py-2 text-xs font-medium text-[#0F5C56] hover:bg-[#EAF3F2] whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-primary)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] whitespace-nowrap"
                   >
                     <PlusCircle className="h-3.5 w-3.5" />
                     Add new evidence
@@ -1231,7 +1306,7 @@ export default function App() {
                   type="button"
                   onClick={() => void runDisputeAgent(selectedDispute.id, selectedCaseState.stage)}
                   disabled={selectedCaseState.status === 'running'}
-                  className="inline-flex items-center gap-1.5 rounded bg-[#0F5C56] px-4 py-2 text-xs font-medium text-white hover:bg-[#0B4A45] disabled:opacity-60 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-60 whitespace-nowrap"
                 >
                   {selectedCaseState.status === 'running' ? (
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -1310,18 +1385,56 @@ export default function App() {
               );
             })()}
 
-            {/* 3-column workbench */}
+            {/* Responsive workbench: mobile tabs, tablet 2-col + drawer, desktop 3-col */}
             {(() => {
               const viewingSavedKey = viewingSavedRunByCase[selectedDispute.id];
               const viewingSaved = viewingSavedKey ? savedRuns[viewingSavedKey] : undefined;
               const displayedResult = viewingSaved ? viewingSaved.runResult : selectedCaseState.activeResult;
               const isSavedRun = Boolean(viewingSaved);
 
+              const recText = displayedResult?.assessment?.recommendation ?? 'Pending';
+              const amtText = formatRs(displayedResult?.assessment?.amount_rs ?? 0);
+
               return (
                 <>
-                  <div className="grid items-start gap-4 lg:grid-cols-12">
-                    <div className="lg:col-span-4 space-y-2">
-                      <h2 className="text-xs font-semibold text-[#5B6662]">Evidence</h2>
+                  {/* Mobile-only segment tabs */}
+                  <div
+                    className="flex md:hidden rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-1"
+                    role="tablist"
+                    aria-label="Case sections"
+                  >
+                    {(
+                      [
+                        { key: 'evidence', label: 'Evidence' },
+                        { key: 'agent', label: 'Agent' },
+                        { key: 'decision', label: 'Decision' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={mobileCaseTab === t.key}
+                        onClick={() => setMobileCaseTab(t.key)}
+                        className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors ${
+                          mobileCaseTab === t.key
+                            ? 'bg-[var(--color-primary)] text-white'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid items-start gap-4 md:grid-cols-12">
+                    {/* Evidence: visible on mobile when tab=evidence, hidden on tablet (drawer), visible on xl (1280px+) */}
+                    <div
+                      className={`${
+                        mobileCaseTab === 'evidence' ? 'block' : 'hidden'
+                      } xl:block xl:col-span-4 space-y-2`}
+                    >
+                      <h2 className="text-xs font-semibold text-[var(--text-muted)]">Evidence</h2>
                       <EvidenceTabs
                         dispute={selectedDispute}
                         stage={selectedCaseState.stage}
@@ -1333,17 +1446,28 @@ export default function App() {
                       />
                     </div>
 
-                    <div className="lg:col-span-4 space-y-2">
-                      <h2 className="text-xs font-semibold text-[#5B6662]">Agent trail</h2>
+                    {/* Agent timeline: visible on mobile when tab=agent, tablet 6 cols, desktop 4 cols */}
+                    <div
+                      className={`${
+                        mobileCaseTab === 'agent' ? 'block' : 'hidden'
+                      } md:block md:col-span-6 xl:col-span-4 space-y-2`}
+                    >
+                      <h2 className="text-xs font-semibold text-[var(--text-muted)]">Agent timeline</h2>
                       <AgentTrail
                         steps={displayedResult?.steps ?? []}
                         waitingFor={displayedResult?.waitingFor ?? []}
                         isRunning={selectedCaseState.status === 'running' && !isSavedRun}
+                        caseState={selectedCaseState}
                       />
                     </div>
 
-                    <div className="lg:col-span-4 space-y-2">
-                      <h2 className="text-xs font-semibold text-[#5B6662]">Decision & audit</h2>
+                    {/* Decision card (sticky on desktop): visible on mobile when tab=decision, tablet 6 cols, desktop 4 cols */}
+                    <div
+                      className={`${
+                        mobileCaseTab === 'decision' ? 'block' : 'hidden'
+                      } md:block md:col-span-6 xl:col-span-4 xl:sticky xl:top-20 space-y-2`}
+                    >
+                      <h2 className="text-xs font-semibold text-[var(--text-muted)]">Decision & audit</h2>
                       <DecisionCard
                         dispute={selectedDispute}
                         caseState={selectedCaseState}
@@ -1356,20 +1480,112 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Ask Munsif Case Assistant */}
-                  <AskMunsifPanel
-                    dispute={selectedDispute}
-                    chat={
-                      assistantChats[selectedDispute.id] ?? {
-                        messages: [],
-                        questionsUsed: 0,
-                        loading: false,
+                  {/* Desktop & Tablet inline Ask Munsif */}
+                  <div className="hidden md:block">
+                    <AskMunsifPanel
+                      dispute={selectedDispute}
+                      chat={
+                        assistantChats[selectedDispute.id] ?? {
+                          messages: [],
+                          questionsUsed: 0,
+                          loading: false,
+                        }
                       }
-                    }
-                    onAsk={(q) => void handleAskMunsif(q)}
-                    onApproveAction={handleApproveAssistantAction}
-                    onDismissAction={handleDismissAssistantAction}
-                  />
+                      onAsk={(q) => void handleAskMunsif(q)}
+                      onApproveAction={handleApproveAssistantAction}
+                      onDismissAction={handleDismissAssistantAction}
+                    />
+                  </div>
+
+                  {/* Tablet Evidence Drawer */}
+                  {showTabletEvidenceDrawer && (
+                    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 xl:hidden">
+                      <div className="h-full w-full max-w-md overflow-y-auto bg-[var(--bg-page)] p-4 shadow-xl space-y-3">
+                        <div className="flex items-center justify-between border-b border-[var(--border-line)] pb-2">
+                          <h2 className="text-sm font-bold text-[var(--text-ink)]">Case evidence</h2>
+                          <button
+                            type="button"
+                            onClick={() => setShowTabletEvidenceDrawer(false)}
+                            aria-label="Close evidence drawer"
+                            className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <EvidenceTabs
+                          dispute={selectedDispute}
+                          stage={selectedCaseState.stage}
+                          activeResult={displayedResult}
+                          customBillDataUrl={selectedCaseState.customBillDataUrl}
+                          customBillFileName={selectedCaseState.customBillFileName}
+                          onUploadBill={handleUploadBill}
+                          onClearCustomBill={handleClearCustomBill}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mobile floating Ask Munsif button + sticky bottom review bar */}
+                  <div className="fixed bottom-16 right-4 z-40 md:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowMobileAskSheet(true)}
+                      aria-label="Open Ask Munsif assistant"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-accent)] px-3.5 py-2 text-xs font-semibold text-white shadow-lg"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Ask Munsif
+                    </button>
+                  </div>
+
+                  <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-[var(--border-line)] bg-[var(--bg-surface)] px-4 py-2.5 shadow-lg md:hidden">
+                    <div className="min-w-0 text-xs">
+                      <span className="font-semibold capitalize text-[var(--text-ink)]">{recText}</span>
+                      <span className="mx-1.5 text-[var(--text-muted)]">·</span>
+                      <span className="font-mono font-bold text-[var(--color-primary)]">{amtText}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMobileCaseTab('decision')}
+                      className="rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
+                    >
+                      Review and approve
+                    </button>
+                  </div>
+
+                  {/* Mobile Ask Munsif bottom sheet */}
+                  {showMobileAskSheet && (
+                    <div className="fixed inset-0 z-50 flex items-end bg-black/40 md:hidden">
+                      <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-2xl bg-[var(--bg-page)] p-4 shadow-xl space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[var(--text-muted)]">
+                            Ask Munsif Assistant
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowMobileAskSheet(false)}
+                            aria-label="Close Ask Munsif sheet"
+                            className="rounded-lg p-1 text-[var(--text-muted)]"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <AskMunsifPanel
+                          dispute={selectedDispute}
+                          chat={
+                            assistantChats[selectedDispute.id] ?? {
+                              messages: [],
+                              questionsUsed: 0,
+                              loading: false,
+                            }
+                          }
+                          onAsk={(q) => void handleAskMunsif(q)}
+                          onApproveAction={handleApproveAssistantAction}
+                          onDismissAction={handleDismissAssistantAction}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </>
               );
             })()}

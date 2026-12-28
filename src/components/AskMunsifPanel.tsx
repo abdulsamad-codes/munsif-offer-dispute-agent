@@ -4,10 +4,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cog,
   MessageSquare,
   Send,
   Sparkles,
-  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -69,13 +69,13 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
   };
 
   return (
-    <div className="rounded-lg border border-[#DFE3E0] bg-white p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE3E0] pb-3">
+    <div className="surface-card p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-line)] pb-3">
         <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-[#0F5C56]" />
-          <h3 className="text-sm font-semibold text-[#171C1A]">Ask Munsif</h3>
+          <MessageSquare className="h-4 w-4 text-[var(--color-primary)]" />
+          <h3 className="text-sm font-semibold text-[var(--text-ink)]">Ask Munsif</h3>
         </div>
-        <span className="font-mono text-[11px] text-[#5B6662]">
+        <span className="font-mono text-[11px] text-[var(--text-muted)]">
           {remaining} of {MAX_QUESTIONS_PER_CASE} questions left
         </span>
       </div>
@@ -88,7 +88,7 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
             type="button"
             disabled={chat.loading || remaining <= 0}
             onClick={() => onAsk(q)}
-            className="rounded-full border border-[#DFE3E0] bg-[#F8F9F8] px-2.5 py-1 text-[11px] font-medium text-[#171C1A] hover:border-[#0F5C56]/50 hover:bg-[#EAF3F2] disabled:opacity-50 text-left"
+            className="rounded-full border border-[var(--border-line)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-ink)] hover:border-[var(--color-primary)]/50 hover:bg-[var(--color-primary-soft)] disabled:opacity-50 text-left"
           >
             {q}
           </button>
@@ -102,7 +102,7 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
             if (msg.role === 'user') {
               return (
                 <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[85%] rounded-lg bg-[#0F5C56] px-3 py-2 text-xs text-white">
+                  <div className="max-w-[85%] rounded-xl rounded-br-sm bg-[var(--color-primary)] px-3.5 py-2 text-xs text-white">
                     {msg.text}
                   </div>
                 </div>
@@ -112,10 +112,10 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
             return (
               <div
                 key={msg.id}
-                className="rounded-lg border border-[#DFE3E0] bg-[#F8F9F8] p-3 space-y-2.5 text-xs"
+                className="rounded-xl rounded-bl-sm border border-[var(--border-line)] bg-[var(--bg-subtle)] p-3.5 space-y-2.5 text-xs"
               >
                 {msg.error ? (
-                  <div className="rounded border border-[#DC2626]/30 bg-[#FEF2F2] p-2.5 text-[#991B1B]">
+                  <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-red-700 dark:text-red-300">
                     <div className="flex items-center gap-1.5 font-semibold">
                       <AlertTriangle className="h-3.5 w-3.5" />
                       Assistant error (case unchanged)
@@ -125,74 +125,82 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
                 ) : (
                   <>
                     {msg.planCorrectionNotice && (
-                      <div className="rounded border border-[#F59E0B]/40 bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E]">
+                      <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
                         {msg.planCorrectionNotice}
                       </div>
                     )}
 
-                    {/* Tool call cards */}
+                    {/* Inline timeline nodes for tool calls */}
                     {msg.toolCalls && msg.toolCalls.length > 0 && (
-                      <div className="space-y-1.5">
+                      <div className="relative pl-4 space-y-1.5 before:absolute before:left-[6px] before:top-2 before:bottom-2 before:w-[2px] before:bg-[var(--border-line)]">
                         {msg.toolCalls.map((tc, idx) => {
                           const key = `${msg.id}-tc-${idx}`;
                           const isOpen = Boolean(expandedTools[key]);
                           const isWhatIf = tc.tool === 'what_if';
+                          const isGeminiTool = tc.tool === 'draft_reply';
                           return (
-                            <div
-                              key={key}
-                              className="rounded border border-[#DFE3E0] bg-white px-2.5 py-2"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <Wrench className="h-3 w-3 text-[#0F5C56] shrink-0" />
-                                  <span className="font-mono text-[11px] font-semibold text-[#171C1A]">
-                                    {tc.tool}
-                                  </span>
-                                  {isWhatIf && (
-                                    <span className="rounded bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-medium text-[#92400E]">
-                                      What-if, not the real case
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <span className="font-mono text-[10px] text-[#5B6662]">
-                                    {tc.durationMs}ms
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleTool(key)}
-                                    className="inline-flex items-center gap-0.5 text-[11px] text-[#0F5C56] hover:underline"
-                                  >
-                                    {isOpen ? (
-                                      <>
-                                        <ChevronDown className="h-3 w-3" />
-                                        Hide
-                                      </>
+                            <div key={key} className="relative">
+                              <span
+                                className="absolute -left-4 top-2.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--color-primary)] bg-[var(--bg-surface)]"
+                                aria-hidden="true"
+                              />
+                              <div className="rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-2.5 py-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                    {isGeminiTool ? (
+                                      <Sparkles className="h-3 w-3 text-[var(--color-primary)] shrink-0" />
                                     ) : (
-                                      <>
-                                        <ChevronRight className="h-3 w-3" />
-                                        Output
-                                      </>
+                                      <Cog className="h-3 w-3 text-[var(--color-primary)] shrink-0" />
                                     )}
-                                  </button>
-                                </div>
-                              </div>
-                              <p className="mt-1 text-[11px] text-[#5B6662]">{tc.why}</p>
-                              {tc.error && (
-                                <p className="mt-1 font-mono text-[11px] text-[#991B1B]">
-                                  Error: {tc.error}
-                                </p>
-                              )}
-                              {isOpen && (
-                                <div className="mt-2 space-y-1.5 border-t border-[#DFE3E0] pt-2">
-                                  <div className="font-mono text-[10px] text-[#5B6662]">
-                                    Input: {JSON.stringify(tc.args)}
+                                    <span className="font-mono text-[11px] font-semibold text-[var(--text-ink)]">
+                                      {tc.tool}
+                                    </span>
+                                    {isWhatIf && (
+                                      <span className="rounded-full bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-accent)]">
+                                        What-if, not the real case
+                                      </span>
+                                    )}
                                   </div>
-                                  <pre className="max-h-48 overflow-auto rounded bg-[#F3F5F4] p-2 font-mono text-[10px] text-[#171C1A]">
-                                    {JSON.stringify(tc.output, null, 2)}
-                                  </pre>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                                      {tc.durationMs}ms
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleTool(key)}
+                                      className="inline-flex items-center gap-0.5 text-[11px] text-[var(--color-primary)] hover:underline"
+                                    >
+                                      {isOpen ? (
+                                        <>
+                                          <ChevronDown className="h-3 w-3" />
+                                          Hide
+                                        </>
+                                      ) : (
+                                        <>
+                                          <ChevronRight className="h-3 w-3" />
+                                          Output
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
                                 </div>
-                              )}
+                                <p className="mt-1 text-[11px] text-[var(--text-muted)]">{tc.why}</p>
+                                {tc.error && (
+                                  <p className="mt-1 font-mono text-[11px] text-red-600 dark:text-red-400">
+                                    Error: {tc.error}
+                                  </p>
+                                )}
+                                {isOpen && (
+                                  <div className="mt-2 space-y-1.5 border-t border-[var(--border-line)] pt-2">
+                                    <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                                      Input: {JSON.stringify(tc.args)}
+                                    </div>
+                                    <pre className="max-h-48 overflow-auto rounded-lg bg-[var(--bg-subtle)] p-2 font-mono text-[10px] text-[var(--text-ink)]">
+                                      {JSON.stringify(tc.output, null, 2)}
+                                    </pre>
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           );
                         })}
@@ -200,7 +208,7 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
                     )}
 
                     {/* Answer text */}
-                    <p className="leading-relaxed text-[#171C1A] whitespace-pre-wrap">{msg.text}</p>
+                    <p className="leading-relaxed text-[var(--text-ink)] whitespace-pre-wrap">{msg.text}</p>
 
                     {/* Quoted terms with verification */}
                     {msg.quotedTerms && msg.quotedTerms.length > 0 && (
@@ -209,22 +217,22 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
                           qt.verified ? (
                             <div
                               key={idx}
-                              className="rounded border-l-2 border-[#0F5C56] bg-white px-2.5 py-1.5 text-[11px]"
+                              className="rounded-lg border-l-4 border-[var(--color-primary)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-mono font-semibold text-[#0F5C56]">
+                                <span className="font-mono font-semibold text-[var(--color-primary)]">
                                   {qt.term_id}
                                 </span>
-                                <span className="text-[10px] font-medium text-[#166534]">
+                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                                   Verified word for word
                                 </span>
                               </div>
-                              <p className="mt-0.5 text-[#171C1A]">&ldquo;{qt.text}&rdquo;</p>
+                              <p className="mt-0.5 text-[var(--text-ink)]">&ldquo;{qt.text}&rdquo;</p>
                             </div>
                           ) : (
                             <div
                               key={idx}
-                              className="rounded border border-[#DC2626]/30 bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] text-[#991B1B]"
+                              className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-700 dark:text-red-300"
                             >
                               <div className="flex items-center gap-1 font-semibold">
                                 <AlertTriangle className="h-3 w-3" />
@@ -239,12 +247,12 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
 
                     {/* Evidence refs */}
                     {msg.evidenceRefs && msg.evidenceRefs.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1 text-[10px] text-[#5B6662]">
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--text-muted)]">
                         <span>Evidence:</span>
                         {msg.evidenceRefs.map((ref) => (
                           <span
                             key={ref}
-                            className="rounded bg-white border border-[#DFE3E0] px-1.5 py-0.5 font-mono"
+                            className="rounded border border-[var(--border-line)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono"
                           >
                             {ref}
                           </span>
@@ -254,26 +262,26 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
 
                     {/* Proposed action card */}
                     {msg.proposedAction && (
-                      <div className="rounded-lg border border-[#C8892B]/50 bg-[#FFFBEB] p-3 space-y-2">
+                      <div className="rounded-xl border border-[var(--color-accent)]/60 bg-[var(--color-accent-soft)] p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#92400E]">
-                            <Sparkles className="h-3.5 w-3.5" />
+                          <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-ink)]">
+                            <Sparkles className="h-3.5 w-3.5 text-[var(--color-accent)]" />
                             Proposed action: {msg.proposedAction.type.replace(/_/g, ' ')}
                           </span>
                           {msg.proposedAction.status && msg.proposedAction.status !== 'pending' && (
                             <span
                               className={`font-mono text-[10px] font-semibold uppercase ${
                                 msg.proposedAction.status === 'approved'
-                                  ? 'text-[#166534]'
-                                  : 'text-[#5B6662]'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-[var(--text-muted)]'
                               }`}
                             >
                               {msg.proposedAction.status}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-[#171C1A]">{msg.proposedAction.reason}</p>
-                        <pre className="overflow-auto rounded bg-white/80 p-2 font-mono text-[10px] text-[#5B6662]">
+                        <p className="text-[11px] text-[var(--text-ink)]">{msg.proposedAction.reason}</p>
+                        <pre className="overflow-auto rounded-lg bg-[var(--bg-surface)] p-2 font-mono text-[10px] text-[var(--text-muted)]">
                           {JSON.stringify(msg.proposedAction.details, null, 2)}
                         </pre>
 
@@ -281,7 +289,7 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
                           <div className="space-y-2 pt-1">
                             {msg.proposedAction.type === 'change_decision' && (
                               <div>
-                                <label className="block text-[11px] font-medium text-[#92400E]">
+                                <label className="block text-[11px] font-medium text-[var(--color-accent)]">
                                   Typed reason (required to approve decision change)
                                 </label>
                                 <input
@@ -294,13 +302,13 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
                                     }))
                                   }
                                   placeholder="Enter your reason for changing the decision…"
-                                  className="mt-1 w-full rounded border border-[#DFE3E0] bg-white px-2.5 py-1.5 text-xs text-[#171C1A]"
+                                  className="mt-1 w-full rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-ink)]"
                                 />
                               </div>
                             )}
 
                             {actionErrors[msg.id] && (
-                              <p className="text-[11px] font-medium text-[#B91C1C]">
+                              <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
                                 {actionErrors[msg.id]}
                               </p>
                             )}
@@ -309,7 +317,7 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleApproveClick(msg, msg.proposedAction!)}
-                                className="inline-flex items-center gap-1 rounded bg-[#0F5C56] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#0B4A45]"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[var(--color-primary-hover)]"
                               >
                                 <Check className="h-3 w-3" />
                                 Approve
@@ -317,7 +325,7 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onDismissAction(msg.id, msg.proposedAction!)}
-                                className="inline-flex items-center gap-1 rounded border border-[#DFE3E0] bg-white px-3 py-1.5 text-[11px] font-medium text-[#5B6662] hover:bg-[#F3F5F4]"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]"
                               >
                                 <X className="h-3 w-3" />
                                 Dismiss
@@ -334,7 +342,7 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
           })}
 
           {chat.loading && (
-            <div className="rounded-lg border border-[#DFE3E0] bg-[#F8F9F8] p-3 text-xs text-[#5B6662]">
+            <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-muted)] animate-pulse">
               Planning and running assistant tools…
             </div>
           )}
@@ -353,13 +361,14 @@ export const AskMunsifPanel: React.FC<AskMunsifPanelProps> = ({
               ? 'Question limit reached for this case (10 of 10 used).'
               : 'Ask about terms, amount, what-if scenarios, or redrafts…'
           }
-          className="flex-1 rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs text-[#171C1A] placeholder:text-[#5B6662] focus:border-[#0F5C56] focus:outline-none disabled:bg-[#F3F5F4]"
+          aria-label="Ask Munsif a question"
+          className="flex-1 rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-ink)] placeholder:text-[var(--text-muted)] focus:border-[var(--color-primary)] focus:outline-none disabled:bg-[var(--bg-subtle)]"
         />
         <button
           type="submit"
           disabled={!input.trim() || chat.loading || remaining <= 0}
           aria-label="Send question"
-          className="inline-flex items-center gap-1.5 rounded bg-[#0F5C56] px-3 py-2 text-xs font-medium text-white hover:bg-[#0B4A45] disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-50"
         >
           <Send className="h-3.5 w-3.5" />
           Ask

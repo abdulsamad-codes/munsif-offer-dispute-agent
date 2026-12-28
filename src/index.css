@@ -1,25 +1,52 @@
 @import "tailwindcss";
 
+:root {
+  --bg-page: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3efe7;
+  --text-ink: #1c1b1a;
+  --text-muted: #5f5a54;
+  --color-primary: #0f5c4d;
+  --color-primary-hover: #0b473b;
+  --color-primary-soft: #e6f2ef;
+  --color-accent: #c8892b;
+  --color-accent-soft: #fdf5e6;
+  --border-line: #e6dfd3;
+  --shadow-card: 0 1px 3px rgba(28, 27, 26, 0.06), 0 1px 2px rgba(28, 27, 26, 0.04);
+}
+
+html.dark {
+  --bg-page: #111413;
+  --bg-surface: #1a1f1d;
+  --bg-subtle: #222825;
+  --text-ink: #edeae4;
+  --text-muted: #a8a29a;
+  --color-primary: #3fb39a;
+  --color-primary-hover: #53c7ae;
+  --color-primary-soft: rgba(63, 179, 154, 0.14);
+  --color-accent: #e0a84a;
+  --color-accent-soft: rgba(224, 168, 74, 0.14);
+  --border-line: #2a322f;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
 @theme {
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --font-urdu: "Noto Sans Arabic", "Public Sans", sans-serif;
-  --color-accent: #0f5c56;
-  --color-accent-hover: #0b4a45;
-  --color-accent-soft: #eaf3f2;
-  --color-surface: #ffffff;
-  --color-canvas: #f6f7f6;
-  --color-line: #dfe3e0;
-  --color-ink: #171c1a;
-  --color-muted: #5b6662;
+  --font-urdu: "Noto Nastaliq Urdu", "Noto Sans Arabic", serif;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: var(--bg-page);
+    color: var(--text-ink);
+  }
+
+  body {
+    background-color: var(--bg-page);
+    color: var(--text-ink);
   }
 
   h1,
@@ -36,19 +63,46 @@
   input,
   textarea {
     &:focus-visible {
-      outline: 2px solid #0f5c56;
+      outline: 2px solid var(--color-primary);
       outline-offset: 2px;
     }
   }
 }
 
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.surface-subtle {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-line);
+}
+
 .font-urdu {
   font-family: var(--font-urdu);
-  line-height: 1.9;
+  line-height: 2;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes stepFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-step-in {
+  animation: stepFadeSlide 180ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, CheckCircle2, Copy, Download, Play, RefreshCw, XCircle } from 'lucide-react';
+import { GirihPatternOverlay } from './MunsifMark';
 import type { TestCaseResult, TestCheckItem } from '../types';
 
 interface TestRunnerViewProps {
@@ -74,7 +75,6 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback textarea copy
       const el = document.createElement('textarea');
       el.value = md;
       document.body.appendChild(el);
@@ -88,10 +88,10 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 border-b border-[#DFE3E0] pb-4 md:flex-row md:items-end md:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[var(--border-line)] pb-4 md:flex-row md:items-end md:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#171C1A]">Test runner</h1>
-          <p className="mt-1 text-sm text-[#5B6662]">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-ink)]">Test runner</h1>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
             Runs D-01 Stage 1, D-01 Stage 2, D-02, D-03, and D-04 without approving anything and compares every check against <span className="font-mono">disputes.json</span>.
           </p>
         </div>
@@ -101,7 +101,7 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
             <button
               type="button"
               onClick={onExportSavedRuns}
-              className="inline-flex items-center gap-1.5 rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs font-medium text-[#171C1A] hover:bg-[#F3F5F4] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-ink)] hover:bg-[var(--bg-subtle)] whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5" />
               Export saved runs
@@ -111,9 +111,9 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
             <button
               type="button"
               onClick={handleCopyMarkdown}
-              className="inline-flex items-center gap-1.5 rounded border border-[#DFE3E0] bg-white px-3 py-2 text-xs font-medium text-[#171C1A] hover:bg-[#F3F5F4] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-ink)] hover:bg-[var(--bg-subtle)] whitespace-nowrap"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-[#166534]" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Copied Markdown' : 'Copy as Markdown'}
             </button>
           )}
@@ -121,7 +121,7 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
             type="button"
             onClick={onRunAll}
             disabled={running}
-            className="inline-flex items-center gap-1.5 rounded bg-[#0F5C56] px-4 py-2 text-xs font-medium text-white hover:bg-[#0B4A45] disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-60 whitespace-nowrap"
           >
             {running ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             {running ? 'Running suite…' : 'Run all tests'}
@@ -130,57 +130,65 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
       </div>
 
       {running && (
-        <div className="rounded-lg border border-[#0F5C56]/25 bg-[#EAF3F2] px-4 py-3 text-xs text-[#0F5C56]">
+        <div className="rounded-xl border border-[var(--color-primary)]/30 bg-[var(--color-primary-soft)] px-4 py-3 text-xs text-[var(--color-primary)]">
           Running: <span className="font-semibold">{currentTestLabel}</span>
         </div>
       )}
 
       {results.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs tabular-nums">
-          <div>
-            <span className="text-[#5B6662]">Tests run </span>
-            <span className="font-mono font-semibold text-[#171C1A]">{results.length}/5</span>
-          </div>
-          <div>
-            <span className="text-[#5B6662]">Checks passed </span>
-            <span
-              className={`font-mono font-semibold ${
-                passedChecks === totalChecks ? 'text-[#166534]' : 'text-[#B91C1C]'
-              }`}
-            >
-              {passedChecks}/{totalChecks}
+        <div className="surface-card flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-xs tabular-nums">
+          <div className="flex items-center gap-4">
+            <span className="font-semibold text-[var(--text-ink)]">
+              {passedChecks} of {totalChecks} passed
+            </span>
+            <span className="text-[var(--text-muted)]">
+              Runs completed: <span className="font-mono font-semibold text-[var(--text-ink)]">{results.length}/5</span>
             </span>
           </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+              passedChecks === totalChecks
+                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                : 'bg-red-500/15 text-red-800 dark:text-red-300'
+            }`}
+          >
+            {passedChecks === totalChecks ? 'All checks passing' : 'Some checks failed'}
+          </span>
         </div>
       )}
 
       {results.length === 0 && !running ? (
-        <div className="rounded-lg border border-[#DFE3E0] bg-white p-10 text-center">
-          <p className="text-sm font-medium text-[#171C1A]">No test results yet</p>
-          <p className="mt-1 text-xs text-[#5B6662]">
-            Click &ldquo;Run all tests&rdquo; to evaluate all 5 benchmark runs live against Gemini and Munsif&apos;s TypeScript rules.
-          </p>
+        <div className="surface-card relative overflow-hidden p-10 text-center">
+          <GirihPatternOverlay id="girih-empty-tests" />
+          <div className="relative">
+            <p className="text-sm font-semibold text-[var(--text-ink)]">No test results yet</p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Click &ldquo;Run all tests&rdquo; to evaluate all 5 benchmark runs live against Gemini and Munsif&apos;s TypeScript rules.
+            </p>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
           {results.map((r) => (
-            <div key={r.key} className="rounded-lg border border-[#DFE3E0] bg-white overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE3E0] bg-[#F8F9F8] px-4 py-2.5">
+            <div key={r.key} className="surface-card overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-line)] bg-[var(--bg-subtle)] px-4 py-2.5">
                 <div className="flex items-center gap-2 text-xs">
                   {r.passedAll ? (
-                    <CheckCircle2 className="h-4 w-4 text-[#166534]" />
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                   ) : (
-                    <XCircle className="h-4 w-4 text-[#B91C1C]" />
+                    <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
                   )}
-                  <span className="font-semibold text-[#171C1A]">{r.label}</span>
-                  <span aria-hidden="true" className="text-[#CBD2CE]">·</span>
-                  <span className="font-mono text-[11px] text-[#5B6662] tabular-nums">
+                  <span className="font-semibold text-[var(--text-ink)]">{r.label}</span>
+                  <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
                     {(r.durationMs / 1000).toFixed(1)}s
                   </span>
                 </div>
                 <span
-                  className={`font-mono text-[11px] font-semibold ${
-                    r.passedAll ? 'text-[#166534]' : 'text-[#B91C1C]'
+                  className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                    r.passedAll
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-red-500/15 text-red-800 dark:text-red-300'
                   }`}
                 >
                   {r.checks.filter((c) => c.passed).length}/{r.checks.length} passed
@@ -188,14 +196,14 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
               </div>
 
               {r.error && (
-                <div className="border-b border-[#DC2626]/25 bg-[#FEF2F2] px-4 py-2 font-mono text-[11px] text-[#991B1B]">
+                <div className="border-b border-red-500/30 bg-red-500/10 px-4 py-2 font-mono text-[11px] text-red-800 dark:text-red-300">
                   {r.error}
                 </div>
               )}
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#DFE3E0] text-[11px] font-semibold text-[#5B6662]">
+                  <thead className="border-b border-[var(--border-line)] text-[11px] font-semibold text-[var(--text-muted)]">
                     <tr>
                       <th className="px-4 py-2">Check</th>
                       <th className="px-4 py-2">Expected</th>
@@ -203,20 +211,24 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
                       <th className="px-4 py-2 text-right">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#DFE3E0]">
+                  <tbody className="divide-y divide-[var(--border-line)]">
                     {r.checks.map((c, idx) => (
-                      <tr key={idx} className={!c.passed ? 'bg-[#FEF2F2]/60' : ''}>
-                        <td className="px-4 py-2 font-medium text-[#171C1A] whitespace-nowrap">
+                      <tr key={idx} className={!c.passed ? 'bg-red-500/5' : ''}>
+                        <td className="px-4 py-2 font-medium text-[var(--text-ink)] whitespace-nowrap">
                           {c.name}
                         </td>
-                        <td className="px-4 py-2 font-mono text-[#5B6662]">{c.expected}</td>
-                        <td className="px-4 py-2 font-mono text-[#171C1A]">{c.actual}</td>
-                        <td
-                          className={`px-4 py-2 text-right font-mono font-semibold whitespace-nowrap ${
-                            c.passed ? 'text-[#166534]' : 'text-[#B91C1C]'
-                          }`}
-                        >
-                          {c.passed ? 'Pass' : 'Fail'}
+                        <td className="px-4 py-2 font-mono text-[var(--text-muted)]">{c.expected}</td>
+                        <td className="px-4 py-2 font-mono text-[var(--text-ink)]">{c.actual}</td>
+                        <td className="px-4 py-2 text-right whitespace-nowrap">
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                              c.passed
+                                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                                : 'bg-red-500/15 text-red-800 dark:text-red-300'
+                            }`}
+                          >
+                            {c.passed ? 'Pass' : 'Fail'}
+                          </span>
                         </td>
                       </tr>
                     ))}
@@ -229,20 +241,22 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
       )}
 
       {assistantGuardChecks.length > 0 && (
-        <div className="rounded-lg border border-[#DFE3E0] bg-white overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE3E0] bg-[#F8F9F8] px-4 py-2.5">
+        <div className="surface-card overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-line)] bg-[var(--bg-subtle)] px-4 py-2.5">
             <div className="flex items-center gap-2 text-xs">
               {assistantGuardChecks.every((c) => c.passed) ? (
-                <CheckCircle2 className="h-4 w-4 text-[#166534]" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <XCircle className="h-4 w-4 text-[#B91C1C]" />
+                <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
               )}
-              <span className="font-semibold text-[#171C1A]">Assistant and guard checks</span>
-              <span className="text-[11px] text-[#5B6662]">(code only, no Gemini)</span>
+              <span className="font-semibold text-[var(--text-ink)]">Assistant and guard checks</span>
+              <span className="text-[11px] text-[var(--text-muted)]">(code only, no Gemini)</span>
             </div>
             <span
-              className={`font-mono text-[11px] font-semibold ${
-                assistantGuardChecks.every((c) => c.passed) ? 'text-[#166534]' : 'text-[#B91C1C]'
+              className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                assistantGuardChecks.every((c) => c.passed)
+                  ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-red-500/15 text-red-800 dark:text-red-300'
               }`}
             >
               {assistantGuardChecks.filter((c) => c.passed).length}/{assistantGuardChecks.length} passed
@@ -250,7 +264,7 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#DFE3E0] text-[11px] font-semibold text-[#5B6662]">
+              <thead className="border-b border-[var(--border-line)] text-[11px] font-semibold text-[var(--text-muted)]">
                 <tr>
                   <th className="px-4 py-2">Check</th>
                   <th className="px-4 py-2">Expected</th>
@@ -258,20 +272,24 @@ export const TestRunnerView: React.FC<TestRunnerViewProps> = ({
                   <th className="px-4 py-2 text-right">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#DFE3E0]">
+              <tbody className="divide-y divide-[var(--border-line)]">
                 {assistantGuardChecks.map((c, idx) => (
-                  <tr key={idx} className={!c.passed ? 'bg-[#FEF2F2]/60' : ''}>
-                    <td className="px-4 py-2 font-medium text-[#171C1A] whitespace-nowrap">
+                  <tr key={idx} className={!c.passed ? 'bg-red-500/5' : ''}>
+                    <td className="px-4 py-2 font-medium text-[var(--text-ink)] whitespace-nowrap">
                       {c.name}
                     </td>
-                    <td className="px-4 py-2 font-mono text-[#5B6662]">{c.expected}</td>
-                    <td className="px-4 py-2 font-mono text-[#171C1A]">{c.actual}</td>
-                    <td
-                      className={`px-4 py-2 text-right font-mono font-semibold whitespace-nowrap ${
-                        c.passed ? 'text-[#166534]' : 'text-[#B91C1C]'
-                      }`}
-                    >
-                      {c.passed ? 'Pass' : 'Fail'}
+                    <td className="px-4 py-2 font-mono text-[var(--text-muted)]">{c.expected}</td>
+                    <td className="px-4 py-2 font-mono text-[var(--text-ink)]">{c.actual}</td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap">
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                          c.passed
+                            ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-red-500/15 text-red-800 dark:text-red-300'
+                        }`}
+                      >
+                        {c.passed ? 'Pass' : 'Fail'}
+                      </span>
                     </td>
                   </tr>
                 ))}

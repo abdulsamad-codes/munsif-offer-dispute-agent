@@ -92,14 +92,16 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
   };
 
   return (
-    <div className="flex flex-col rounded-lg border border-[#DFE3E0] bg-white">
-      <div className="flex flex-wrap gap-1 border-b border-[#DFE3E0] px-2.5 pt-2">
+    <div className="surface-card flex flex-col">
+      <div className="flex flex-wrap gap-1 border-b border-[var(--border-line)] px-2.5 pt-2" role="tablist" aria-label="Case evidence">
         {TABS.map((t) => {
           const active = tab === t.key;
           return (
             <button
               key={t.key}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => setTab(t.key)}
               className={`border-b-2 px-2.5 pb-2 pt-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 active
@@ -253,7 +255,8 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
               </div>
               <p
                 dir={dispute.customer_statement.language === 'Urdu' ? 'rtl' : 'ltr'}
-                className={`mt-1.5 rounded border border-[#DFE3E0] bg-[#F8F9F8] p-3 text-sm leading-relaxed text-[#171C1A] ${
+                lang={dispute.customer_statement.language === 'Urdu' ? 'ur' : undefined}
+                className={`mt-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-subtle)] p-3 text-sm leading-relaxed text-[var(--text-ink)] ${
                   dispute.customer_statement.language === 'Urdu' ? 'font-urdu text-right' : ''
                 }`}
               >
@@ -291,7 +294,13 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
                     dispute.merchant_statement.language}
                 </span>
               </div>
-              <p className="mt-1.5 rounded border border-[#DFE3E0] bg-[#F8F9F8] p-3 text-sm leading-relaxed text-[#171C1A]">
+              <p
+                dir={dispute.merchant_statement.language === 'Urdu' ? 'rtl' : 'ltr'}
+                lang={dispute.merchant_statement.language === 'Urdu' ? 'ur' : undefined}
+                className={`mt-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-subtle)] p-3 text-sm leading-relaxed text-[var(--text-ink)] ${
+                  dispute.merchant_statement.language === 'Urdu' ? 'font-urdu text-right' : ''
+                }`}
+              >
                 {dispute.merchant_statement.text}
               </p>
               {stage === 2 && dispute.stage_2_new_evidence?.merchant_note && (
