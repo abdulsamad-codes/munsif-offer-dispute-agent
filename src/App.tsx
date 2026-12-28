@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -236,7 +236,9 @@ function evaluateExpected(
 export default function App() {
   const initial = useMemo(() => loadSavedWorkspace(), []);
   const [screen, setScreen] = useState<Screen>('queue');
-  const [selectedCaseId, setSelectedCaseId] = useState<string>(DISPUTES[0].id);
+  const [selectedCaseId, setSelectedCaseId] = useState<string>(DISPUTES[0]?.id ?? '');
+  const runningCasesRef = useRef<Set<string>>(new Set());
+  const askingCasesRef = useRef<Set<string>>(new Set());
   const [caseStates, setCaseStates] = useState<Record<string, CaseState>>(initial.caseStates);
   const [inbox, setInbox] = useState<InboxMessage[]>(initial.inbox);
   const [showWhatChanged, setShowWhatChanged] = useState(false);
@@ -380,7 +382,17 @@ export default function App() {
   );
 
   const selectedDispute = findDispute(selectedCaseId) ?? DISPUTES[0];
-  const selectedCaseState = caseStates[selectedDispute.id];
+  const selectedCaseState = selectedDispute
+    ? caseStates[selectedDispute.id] ?? {
+        disputeId: selectedDispute.id,
+        stage: 1 as const,
+        status: 'unreviewed' as const,
+        stage1Result: null,
+        stage2Result: null,
+        activeResult: null,
+        auditLog: [],
+      }
+    : undefined;
 
   const runDisputeAgent = useCallback(
     async (
@@ -388,8 +400,10 @@ export default function App() {
       stage: 1 | 2,
       overrideState?: { customBillDataUrl?: string; customBillFileName?: string }
     ) => {
+      if (runningCasesRef.current.has(disputeId)) return;
       const dispute = findDispute(disputeId);
       if (!dispute) return;
+      runningCasesRef.current.add(disputeId);
 
       const current = caseStates[disputeId] ?? {
         disputeId,
@@ -541,6 +555,8 @@ export default function App() {
             ],
           },
         }));
+      } finally {
+        runningCasesRef.current.delete(disputeId);
       }
     },
     [caseStates, findDispute]
@@ -577,13 +593,16 @@ export default function App() {
   };
 
   const handleAskMunsif = async (question: string) => {
+    if (!selectedDispute || !selectedCaseState) return;
     const disputeId = selectedDispute.id;
+    if (askingCasesRef.current.has(disputeId)) return;
     const currentChat = assistantChats[disputeId] ?? {
       messages: [],
       questionsUsed: 0,
       loading: false,
     };
     if (currentChat.loading || currentChat.questionsUsed >= MAX_QUESTIONS_PER_CASE) return;
+    askingCasesRef.current.add(disputeId);
 
     const userMsg = {
       id: `u-${Date.now()}`,
@@ -635,6 +654,8 @@ export default function App() {
           loading: false,
         },
       }));
+    } finally {
+      askingCasesRef.current.delete(disputeId);
     }
   };
 
@@ -665,6 +686,7 @@ export default function App() {
     action: AssistantProposedAction,
     typedReason: string
   ) => {
+    if (!selectedDispute || !selectedCaseState) return;
     const disputeId = selectedDispute.id;
     const res = selectedCaseState.activeResult;
     const stage = res?.stage ?? selectedCaseState.stage;
@@ -737,6 +759,7 @@ export default function App() {
   };
 
   const handleDismissAssistantAction = (messageId: string, action: AssistantProposedAction) => {
+    if (!selectedDispute || !selectedCaseState) return;
     const disputeId = selectedDispute.id;
     const stage = selectedCaseState.activeResult?.stage ?? selectedCaseState.stage;
     updateAssistantActionStatus(disputeId, messageId, 'dismissed');
@@ -840,6 +863,7 @@ export default function App() {
   };
 
   const handleApprove = (reason: string) => {
+    if (!selectedDispute || !selectedCaseState) return;
     const res = selectedCaseState.activeResult;
     if (!res) return;
     const outcome = res.assessment?.recommendation ?? 'customer';
@@ -882,6 +906,7 @@ export default function App() {
     amountRs: number,
     reason: string
   ) => {
+    if (!selectedDispute || !selectedCaseState) return;
     const res = selectedCaseState.activeResult;
     if (!res) return;
     const prevRec = res.assessment?.recommendation ?? 'unknown';
@@ -920,6 +945,7 @@ export default function App() {
   };
 
   const handleAskMoreEvidence = (note: string) => {
+    if (!selectedDispute || !selectedCaseState) return;
     const res = selectedCaseState.activeResult;
     if (!res) return;
     setCaseStates((prev) => ({
@@ -1086,11 +1112,12 @@ export default function App() {
     setTestsRunning(false);
   };
 
-  const hasStage2Available =
-    Boolean(selectedDispute.stage_2_new_evidence) && selectedCaseState.stage === 1;
-  const hadSupersededApproval = selectedCaseState.auditLog.some((a) => a.superseded);
-  const selectedMerchant = getMerchantById(selectedDispute.merchant_id);
-  const selectedOffer = getOfferById(selectedDispute.offer_id);
+  const hasStage2Available = Boolean(
+    selectedDispute?.stage_2_new_evidence && selectedCaseState?.stage === 1
+  );
+  const hadSupersededApproval = Boolean(selectedCaseState?.auditLog.some((a) => a.superseded));
+  const selectedMerchant = selectedDispute ? getMerchantById(selectedDispute.merchant_id) : undefined;
+  const selectedOffer = selectedDispute ? getOfferById(selectedDispute.offer_id) : undefined;
 
   return (
     <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-ink)]">
@@ -1241,7 +1268,13 @@ export default function App() {
           />
         )}
 
-        {screen === 'case' && (
+        {screen === 'case' && (!selectedDispute || !selectedCaseState) && (
+          <div className="surface-card p-8 text-center text-sm text-[var(--text-muted)]">
+            No disputes available. Create a new dispute from the Cases queue.
+          </div>
+        )}
+
+        {screen === 'case' && selectedDispute && selectedCaseState && (
           <div className="space-y-4 pb-24 md:pb-4">
             {/* Case toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-line)] pb-4">

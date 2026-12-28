@@ -258,6 +258,7 @@ export function computeMoney(
   let computedAmountRs = 0;
   let calculationLine = '';
 
+  let bogoMissingItem: string | undefined;
   if (offer.discount.type === 'percent') {
     const raw = Math.round((offer.discount.value / 100) * eligibleBaseRs);
     computedAmountRs = capRs !== null ? Math.min(raw, capRs) : raw;
@@ -273,9 +274,15 @@ export function computeMoney(
   } else if (offer.discount.type === 'bogo') {
     const firstKey = Object.keys(offer.conditions.required_items ?? {})[0]?.toLowerCase() ?? '';
     const matchItem = items.find((i) => firstKey && i.name.toLowerCase().includes(firstKey));
-    const unitPrice = matchItem && matchItem.qty > 0 ? Math.round(matchItem.amount_rs / matchItem.qty) : 0;
-    computedAmountRs = capRs !== null ? Math.min(unitPrice, capRs) : unitPrice;
-    calculationLine = `Buy 1 Get 1 unit price = ${formatRs(computedAmountRs)}${capRs !== null ? ` (cap ${formatRs(capRs)})` : ''}`;
+    if (!matchItem || matchItem.qty <= 0) {
+      bogoMissingItem = firstKey || 'required item';
+      computedAmountRs = 0;
+      calculationLine = `BOGO mismatch: required item "${bogoMissingItem}" not found on bill (${formatRs(0)})`;
+    } else {
+      const unitPrice = Math.round(matchItem.amount_rs / matchItem.qty);
+      computedAmountRs = capRs !== null ? Math.min(unitPrice, capRs) : unitPrice;
+      calculationLine = `Buy 1 Get 1 unit price = ${formatRs(computedAmountRs)}${capRs !== null ? ` (cap ${formatRs(capRs)})` : ''}`;
+    }
   }
 
   return {
@@ -286,6 +293,7 @@ export function computeMoney(
     calculationLine,
     capRs,
     appliesTo,
+    ...(bogoMissingItem ? { bogoMissingItem } : {}),
   };
 }
 
@@ -358,7 +366,13 @@ export function checkConditions(
       const mins = timeToMinutes(effectiveTime);
       const startMins = timeToMinutes(c.valid_time.start);
       const endMins = timeToMinutes(c.valid_time.end);
-      const ok = mins !== null && startMins !== null && endMins !== null && mins >= startMins && mins <= endMins;
+      const ok =
+        mins !== null &&
+        startMins !== null &&
+        endMins !== null &&
+        (startMins <= endMins
+          ? mins >= startMins && mins <= endMins
+          : mins >= startMins || mins <= endMins);
       const sourceLabel = effectiveDateSource === 'pos_record' ? 'POS record' : 'Bill photo';
       conditions.push({
         condition: 'valid_time',
@@ -881,7 +895,15 @@ export function scoreConfidence(params: {
   }
 
   // 6. Quotes not verbatim after retry
-  if (quotes && !quotes.verified) {
+  // 6. Quote verification: distinguish zero quoted terms from a failed quote verification
+  if (quotes && quotes.results.length === 0) {
+    const noQuoteDeduction = Math.round(d.quote_not_verbatim_after_retry / 2);
+    deductions.push({
+      reason: 'No offer term was quoted',
+      amount: noQuoteDeduction,
+    });
+    score -= noQuoteDeduction;
+  } else if (quotes && !quotes.verified) {
     deductions.push({
       reason: 'Quoted term text was not verbatim after retry',
       amount: d.quote_not_verbatim_after_retry,

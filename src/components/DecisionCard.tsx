@@ -73,13 +73,14 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
   const rec =
     assessment?.recommendation ??
     (conds?.anyFail ? 'merchant' : conds?.anyUnknown ? 'need more evidence' : 'customer');
-  const amt = assessment?.amount_rs ?? (conds?.anyFail ? 0 : conds?.money.computedAmountRs ?? 0);
+  const amt = assessment?.amount_rs ?? (conds?.anyFail ? 0 : conds?.money?.computedAmountRs ?? 0);
 
   const isDecided = caseState.status === 'approved' || caseState.status === 'changed';
   const quotedList = assessment?.quoted_terms ?? [];
 
   const handleOpenConfirmApprove = () => {
     setFormError('');
+    if (isDecided || isSavedRun) return;
     if (isSenior && !approveReason.trim()) {
       setFormError('Senior review cases require a typed reason even to approve.');
       return;
@@ -88,6 +89,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
   };
 
   const handleConfirmApprove = () => {
+    if (isDecided || isSavedRun) return;
     onApprove(approveReason.trim() || 'Routine review approved as recommended.');
     setApproveReason('');
     setMode('view');
@@ -95,6 +97,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
 
   const handleChangeSubmit = () => {
     setFormError('');
+    if (isDecided || isSavedRun) return;
     if (!changeReason.trim()) {
       setFormError('Please enter a reason for changing the decision.');
       return;
@@ -171,7 +174,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
           </div>
         </div>
 
-        {conds?.money.calculationLine && (
+        {conds?.money?.calculationLine && (
           <div className="rounded-lg border border-[var(--border-line)] bg-[var(--bg-subtle)] px-3 py-2 font-mono text-[11px] text-[var(--text-ink)]">
             {conds.money.calculationLine}
           </div>
@@ -379,7 +382,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenConfirmApprove}
-                  disabled={isSavedRun}
+                  disabled={isSavedRun || isDecided}
                   className="flex-1 rounded-lg bg-[var(--color-primary)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:opacity-50 whitespace-nowrap"
                 >
                   Approve
@@ -387,7 +390,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                 <button
                   type="button"
                   onClick={openChangeMode}
-                  disabled={isSavedRun}
+                  disabled={isSavedRun || isDecided}
                   className="rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-ink)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 whitespace-nowrap"
                 >
                   Change decision
@@ -398,7 +401,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                     setFormError('');
                     setMode('evidence');
                   }}
-                  disabled={isSavedRun}
+                  disabled={isSavedRun || isDecided}
                   className="rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-ink)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 whitespace-nowrap"
                 >
                   Ask for more evidence
@@ -432,17 +435,19 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                   </p>
                   <p
                     dir={
-                      (activeResult.messages?.customer_language ?? dispute.customer_statement.language) === 'Urdu'
+                      ['Urdu', 'Pashto'].includes(activeResult.messages?.customer_language ?? dispute.customer_statement.language)
                         ? 'rtl'
                         : 'ltr'
                     }
                     lang={
                       (activeResult.messages?.customer_language ?? dispute.customer_statement.language) === 'Urdu'
                         ? 'ur'
+                        : (activeResult.messages?.customer_language ?? dispute.customer_statement.language) === 'Pashto'
+                        ? 'ps'
                         : undefined
                     }
                     className={`mt-1 text-[var(--text-ink)] whitespace-pre-wrap ${
-                      (activeResult.messages?.customer_language ?? dispute.customer_statement.language) === 'Urdu'
+                      ['Urdu', 'Pashto'].includes(activeResult.messages?.customer_language ?? dispute.customer_statement.language)
                         ? 'font-urdu text-right'
                         : ''
                     }`}

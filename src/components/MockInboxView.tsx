@@ -31,7 +31,7 @@ export const MockInboxView: React.FC<MockInboxViewProps> = ({ messages }) => {
       ) : (
         <div className="space-y-3">
           {list.map((msg) => {
-            const isUrdu = msg.language === 'Urdu';
+            const isRtl = msg.language === 'Urdu' || msg.language === 'Pashto';
             return (
               <div
                 key={msg.id}
@@ -57,10 +57,10 @@ export const MockInboxView: React.FC<MockInboxViewProps> = ({ messages }) => {
                   {msg.decisionSummary}
                 </p>
                 <p
-                  dir={isUrdu ? 'rtl' : 'ltr'}
-                  lang={isUrdu ? 'ur' : undefined}
+                  dir={isRtl ? 'rtl' : 'ltr'}
+                  lang={msg.language === 'Urdu' ? 'ur' : msg.language === 'Pashto' ? 'ps' : undefined}
                   className={`rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface)] p-3 text-xs leading-relaxed text-[var(--text-ink)] whitespace-pre-wrap ${
-                    isUrdu ? 'font-urdu text-right' : ''
+                    isRtl ? 'font-urdu text-right' : ''
                   }`}
                 >
                   {msg.body}

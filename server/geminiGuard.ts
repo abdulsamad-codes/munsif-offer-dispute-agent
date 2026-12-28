@@ -2,6 +2,9 @@
  * Pure usage guard and step allowlist for POST /api/gemini.
  * Kept free of Node-only imports so both server/index.ts and the
  * built-in test runner can execute the exact handler logic directly.
+ *
+ * Note: Usage counters are held in memory per server instance.
+ * On Cloud Run, deploy with `--max-instances 2` to bound total budget.
  */
 
 export interface UsageGuardConfig {
@@ -73,12 +76,17 @@ export function createUsageTracker(): UsageTracker {
 }
 
 export function extractClientIp(req: GuardRequest): string {
+  // On Cloud Run / Google Front End, the proxy appends the true client IP as the
+  // LAST entry of X-Forwarded-For. Taking the last entry prevents client spoofing.
   const xff = req.headers?.['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
-    return xff.split(',')[0].trim();
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
   }
-  if (Array.isArray(xff) && xff.length > 0 && xff[0].trim()) {
-    return xff[0].split(',')[0].trim();
+  if (Array.isArray(xff) && xff.length > 0) {
+    const joined = xff.join(',');
+    const parts = joined.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
   }
   return req.ip?.trim() || 'unknown';
 }
@@ -196,12 +204,19 @@ export function createGeminiPostHandler(deps: GeminiHandlerDeps) {
         typeof (err as { statusCode: unknown }).statusCode === 'number'
           ? (err as { statusCode: number }).statusCode
           : 502;
-      const message =
+      const rawMessage =
         err instanceof Error ? err.message : 'Unexpected server error calling Gemini on Vertex AI.';
       logError(
-        `[api/gemini] step=${step} durationMs=${durationMs} success=false error=${JSON.stringify(message)}`
+        `[api/gemini] step=${step} durationMs=${durationMs} success=false error=${JSON.stringify(rawMessage)}`
       );
-      res.status(status).json({ error: message });
+      const clientMessage =
+        err &&
+        typeof err === 'object' &&
+        'clientMessage' in err &&
+        typeof (err as { clientMessage: unknown }).clientMessage === 'string'
+          ? (err as { clientMessage: string }).clientMessage
+          : `Gemini request failed on step "${step}". Please try again.`;
+      res.status(status).json({ error: clientMessage });
     }
   };
 }

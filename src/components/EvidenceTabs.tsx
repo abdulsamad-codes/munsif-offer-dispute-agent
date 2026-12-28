@@ -244,23 +244,27 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
 
         {tab === 'statements' && (
           <div className="space-y-4">
+            {!dispute.customer_statement && !dispute.merchant_statement ? (
+              <p className="text-[var(--text-muted)]">No statements available for this case.</p>
+            ) : (
+              <>
             <div>
               <div className="flex items-center gap-2 text-[11px] text-[#5B6662]">
                 <span className="font-semibold text-[#171C1A]">Customer statement</span>
                 <span aria-hidden="true">·</span>
                 <span>
                   {activeResult?.parsedStatements?.customer.language ??
-                    dispute.customer_statement.language}
+                    dispute.customer_statement?.language ?? 'Unknown'}
                 </span>
               </div>
               <p
-                dir={dispute.customer_statement.language === 'Urdu' ? 'rtl' : 'ltr'}
-                lang={dispute.customer_statement.language === 'Urdu' ? 'ur' : undefined}
+                dir={dispute.customer_statement?.language === 'Urdu' || dispute.customer_statement?.language === 'Pashto' ? 'rtl' : 'ltr'}
+                lang={dispute.customer_statement?.language === 'Urdu' ? 'ur' : undefined}
                 className={`mt-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-subtle)] p-3 text-sm leading-relaxed text-[var(--text-ink)] ${
-                  dispute.customer_statement.language === 'Urdu' ? 'font-urdu text-right' : ''
+                  dispute.customer_statement?.language === 'Urdu' || dispute.customer_statement?.language === 'Pashto' ? 'font-urdu text-right' : ''
                 }`}
               >
-                {dispute.customer_statement.text}
+                {dispute.customer_statement?.text ?? '(No customer statement)'}
               </p>
               {activeResult?.parsedStatements?.customer.english_translation && (
                 <div className="mt-2">
@@ -291,17 +295,17 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>
                   {activeResult?.parsedStatements?.merchant.language ??
-                    dispute.merchant_statement.language}
+                    dispute.merchant_statement?.language ?? 'Unknown'}
                 </span>
               </div>
               <p
-                dir={dispute.merchant_statement.language === 'Urdu' ? 'rtl' : 'ltr'}
-                lang={dispute.merchant_statement.language === 'Urdu' ? 'ur' : undefined}
+                dir={dispute.merchant_statement?.language === 'Urdu' || dispute.merchant_statement?.language === 'Pashto' ? 'rtl' : 'ltr'}
+                lang={dispute.merchant_statement?.language === 'Urdu' ? 'ur' : undefined}
                 className={`mt-1.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-subtle)] p-3 text-sm leading-relaxed text-[var(--text-ink)] ${
-                  dispute.merchant_statement.language === 'Urdu' ? 'font-urdu text-right' : ''
+                  dispute.merchant_statement?.language === 'Urdu' || dispute.merchant_statement?.language === 'Pashto' ? 'font-urdu text-right' : ''
                 }`}
               >
-                {dispute.merchant_statement.text}
+                {dispute.merchant_statement?.text ?? '(No merchant statement)'}
               </p>
               {stage === 2 && dispute.stage_2_new_evidence?.merchant_note && (
                 <div className="mt-2 rounded border border-[#0F5C56]/25 bg-[#EAF3F2] p-2.5 text-xs text-[#0F5C56]">
@@ -323,6 +327,8 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
                 </ul>
               )}
             </div>
+              </>
+            )}
           </div>
         )}
 

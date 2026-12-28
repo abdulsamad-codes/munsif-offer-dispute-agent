@@ -265,6 +265,7 @@ export interface MoneyCalculation {
   calculationLine: string;
   capRs: number | null;
   appliesTo: string;
+  bogoMissingItem?: string;
 }
 
 export interface CheckConditionsOutput {

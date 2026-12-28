@@ -72,6 +72,7 @@ const handleGeminiPost = createGeminiPostHandler({
     if (parts.length === 0) {
       throw Object.assign(new Error(`No valid input parts provided for step "${step}".`), {
         statusCode: 502,
+        clientMessage: `No valid input parts provided for step "${step}".`,
       });
     }
 
@@ -98,7 +99,10 @@ const handleGeminiPost = createGeminiPostHandler({
       const msg = parseErr instanceof Error ? parseErr.message : 'Invalid JSON';
       throw Object.assign(
         new Error(`Gemini returned invalid JSON for step "${step}": ${msg}`),
-        { statusCode: 502 }
+        {
+          statusCode: 502,
+          clientMessage: `Gemini returned invalid JSON for step "${step}".`,
+        }
       );
     }
   },

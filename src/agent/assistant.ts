@@ -4,7 +4,6 @@ import {
   getBillRenderForStage,
   getCustomerById,
   getOfferById,
-  getPosRecordForBill,
   PAST_CASES,
 } from './dataLoader';
 import {
@@ -476,7 +475,7 @@ async function executeAssistantTool(
           parsed: activeResult?.parsedStatements?.merchant ?? null,
         };
       } else if (evId === 'pos_record') {
-        output = activeResult?.posRecord ?? getPosRecordForBill(dispute.bill_no) ?? { status: 'not shared yet' };
+        output = activeResult?.posRecord ?? getPosRecordTool(dispute.bill_no, stage);
       } else if (evId === 'customer_history') {
         output = activeResult?.customer ?? getCustomerById(dispute.customer_id) ?? null;
       } else {

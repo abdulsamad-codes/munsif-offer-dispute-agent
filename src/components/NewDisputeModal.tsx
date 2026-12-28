@@ -55,6 +55,7 @@ export const NewDisputeModal: React.FC<NewDisputeModalProps> = ({
   const [uploadedDataUrl, setUploadedDataUrl] = useState<string>('');
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [error, setError] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const handleMerchantChange = (newMId: string) => {
     setMerchantId(newMId);
@@ -104,6 +105,7 @@ export const NewDisputeModal: React.FC<NewDisputeModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError('');
     if (!merchantId || !offerId || !customerId) {
       setError('Please select a merchant, offer, and customer.');
@@ -122,9 +124,15 @@ export const NewDisputeModal: React.FC<NewDisputeModalProps> = ({
       return;
     }
 
+    const merchant = MERCHANTS.find((m) => m.id === merchantId);
+    if (!merchant) {
+      setError(`Selected merchant "${merchantId}" could not be found.`);
+      return;
+    }
+
+    setIsSubmitting(true);
     const id = `D-NEW-${nextNumber}`;
     const billNo = `B-NEW-${nextNumber}`;
-    const merchant = MERCHANTS.find((m) => m.id === merchantId)!;
 
     const billRecord: BillRecord = {
       bill_no: billNo,
@@ -468,9 +476,10 @@ export const NewDisputeModal: React.FC<NewDisputeModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="rounded bg-[#0F5C56] px-4 py-2 font-medium text-white hover:bg-[#0B4A45]"
+                disabled={isSubmitting}
+                className="rounded bg-[#0F5C56] px-4 py-2 font-medium text-white hover:bg-[#0B4A45] disabled:opacity-50"
               >
-                Create & run agent
+                {isSubmitting ? 'Creating…' : 'Create & run agent'}
               </button>
             </div>
           </div>
