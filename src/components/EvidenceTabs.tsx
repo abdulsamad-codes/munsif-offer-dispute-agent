@@ -77,8 +77,8 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
       setUploadError('Only PNG or JPG images are allowed.');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setUploadError('File must be 5 MB or smaller.');
+    if (file.size > 3 * 1024 * 1024) {
+      setUploadError('File must be 3 MB or smaller.');
       return;
     }
     const reader = new FileReader();
@@ -192,7 +192,7 @@ export const EvidenceTabs: React.FC<EvidenceTabsProps> = ({
                   Use mock receipt
                 </button>
               )}
-              <span className="text-[11px] text-[#5B6662]">PNG/JPG, max 5 MB</span>
+              <span className="text-[11px] text-[#5B6662]">PNG/JPG, max 3 MB</span>
             </div>
             {uploadError && <p className="text-[11px] text-[#B91C1C]">{uploadError}</p>}
 
