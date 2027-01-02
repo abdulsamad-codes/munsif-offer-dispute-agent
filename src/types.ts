@@ -484,8 +484,9 @@ export interface TestCaseResult {
 
 export interface ServerInfo {
   model: string;
+  provider: 'Gemini API' | 'Vertex AI';
   location: string;
-  platform: 'Cloud Run' | 'local';
+  platform: 'Cloud Run' | 'Vercel' | 'local';
   calls_last_hour: number;
 }
 

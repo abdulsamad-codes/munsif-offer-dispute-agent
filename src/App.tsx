@@ -1189,7 +1189,7 @@ export default function App() {
                 className={`h-2 w-2 rounded-full ${healthOk ? 'bg-emerald-500' : 'bg-red-500'}`}
                 aria-label={healthOk ? 'Server healthy' : 'Server unreachable'}
               />
-              <span>Gemini on Vertex AI · {serverInfo?.model ?? 'gemini-3.5-flash-lite'}</span>
+              <span>{serverInfo?.provider ?? 'Gemini'} · {serverInfo?.model ?? 'gemini-3.5-flash-lite'}</span>
             </div>
 
             <span className="hidden sm:inline-flex rounded-full border border-[var(--border-line)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)]">

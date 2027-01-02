@@ -21,7 +21,7 @@ const SAMPLE_ITEMS: Array<{ name: string; unit_price: number; category: BillItem
 ];
 
 const LANGUAGES = ['English', 'Urdu', 'Roman Urdu', 'Pashto'] as const;
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 3 * 1024 * 1024;
 
 export const NewDisputeModal: React.FC<NewDisputeModalProps> = ({
   nextNumber,
@@ -88,7 +88,7 @@ export const NewDisputeModal: React.FC<NewDisputeModalProps> = ({
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
-      setError('Bill image must be 5 MB or smaller.');
+      setError('Bill image must be 3 MB or smaller.');
       return;
     }
     const reader = new FileReader();
@@ -443,7 +443,7 @@ export const NewDisputeModal: React.FC<NewDisputeModalProps> = ({
                   <span>
                     {uploadedFileName
                       ? `Selected: ${uploadedFileName}`
-                      : 'Choose PNG or JPG bill image (max 5 MB)'}
+                      : 'Choose PNG or JPG bill image (max 3 MB)'}
                   </span>
                   <input
                     type="file"
