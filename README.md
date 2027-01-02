@@ -4,9 +4,8 @@ Munsif helps an offers app settle disputes between customers and restaurants qui
 
 - **Event:** BuildSprint 2026 (GDG Peshawar)
 - **Category:** 3, AI Agents for Trust and Support. Example A, Offer Dispute Agent
-- **Built with:** Google AI Studio (Build mode), Gemini on Vertex AI, Cloud Run (asia-south1), Antigravity
-- **Live app:** https://munsif-41822877092.asia-south1.run.app
-- **Demo video:** `<add link>`
+- **Built with:** Google AI Studio (Build mode), Gemini, Antigravity. First hosted on Cloud Run with Vertex AI, now on Vercel with the Gemini API
+- **Live app:** https://munsif-agent.vercel.app
 - **Data:** all merchants, offers, customers, bills and cases are fictional mock data. No real customer data is used.
 
 ## What it does
@@ -29,15 +28,15 @@ Inside each case, the reviewer can ask questions in plain words, such as "Why Rs
 
 - **New dispute:** file a new mock dispute (merchant, offer, customer, statements, bill) and run the normal agent on it.
 - **Usage guard:** the server limits Gemini calls per visitor and per hour, and only accepts known agent steps, so the app stays up on small credits.
-- **Status chip:** the header shows that Gemini runs on Vertex AI and whether the server is healthy.
+- **Status chip:** the header shows which Gemini service and model is in use, and whether the server is healthy.
 - **Light and dark mode, mobile layout.**
 
 ## Architecture
 
 ```
-Browser (React + Vite)                Cloud Run (Node + Express)            Google Cloud
- Case queue, Agent timeline,  POST     /api/gemini  (usage guard,  ───►   Vertex AI
- Decision card, Ask Munsif,  ──────►   step allowlist, ADC, no key)        Gemini model
+Browser (React + Vite)                Vercel or Cloud Run (Express)         Google
+ Case queue, Agent timeline,  POST     /api/gemini  (usage guard,  ───►   Gemini API
+ Decision card, Ask Munsif,  ──────►   step allowlist, key stays here)     or Vertex AI
  Inbox, Insights, Test runner          /api/info, /healthz
    │                                   serves dist/
    └─ src/agent/runCase.ts
@@ -64,6 +63,14 @@ export GOOGLE_CLOUD_PROJECT=<your-project-id>
 export GOOGLE_CLOUD_LOCATION=global
 npm run build && npm start   # http://localhost:8080
 ```
+
+Or use a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) in place of the gcloud login:
+
+```bash
+export GEMINI_API_KEY=<your-key>
+```
+
+Deploy to Vercel: import this repository, add `GEMINI_API_KEY` under Environment Variables, and deploy. `vercel.json` has the rest. The key is only read on the server.
 
 Deploy to Cloud Run:
 
@@ -131,6 +138,7 @@ Run with the app's built-in test runner on Gemini via Vertex AI, after the final
 
 - Pashto statements are accepted but were not tested with our own data.
 - Gemini's bill reading can vary between runs; the test runner shows each run's result.
+- The live app uses a free Gemini key, limited to 15 requests a minute. When that is full, a case waits and then continues, so several people using it at once will see slower runs.
 
 ## Mock data
 
