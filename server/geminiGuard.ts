@@ -216,7 +216,14 @@ export function createGeminiPostHandler(deps: GeminiHandlerDeps) {
         typeof (err as { clientMessage: unknown }).clientMessage === 'string'
           ? (err as { clientMessage: string }).clientMessage
           : `Gemini request failed on step "${step}". Please try again.`;
-      res.status(status).json({ error: clientMessage });
+      const retryAfterS =
+        err && typeof err === 'object' && 'retryAfterS' in err
+          ? (err as { retryAfterS?: number }).retryAfterS
+          : undefined;
+      res.status(status).json({
+        error: clientMessage,
+        ...(retryAfterS ? { retry_after_s: retryAfterS } : {}),
+      });
     }
   };
 }

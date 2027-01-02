@@ -28,6 +28,18 @@ export interface JsonSchemaNode {
 
 const TIMEOUT_MS = 30_000;
 const RETRY_BACKOFF_MS = 500;
+const MAX_QUOTA_WAITS = 3;
+const MAX_QUOTA_WAIT_S = 60;
+
+/** Thrown when Gemini's per-minute quota is full and the server says how long to wait. */
+class QuotaWaitError extends Error {
+  constructor(
+    message: string,
+    readonly waitMs: number
+  ) {
+    super(message);
+  }
+}
 
 let simulateGeminiErrorArmed = false;
 let simulateErrorConsumedForCall = 0;
@@ -150,8 +162,12 @@ async function fetchGeminiOnce(
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {
-      const errObj = payload as { error?: string } | null;
-      throw new Error(errObj?.error || `Gemini server returned HTTP ${response.status}`);
+      const errObj = payload as { error?: string; retry_after_s?: number } | null;
+      const message = errObj?.error || `Gemini server returned HTTP ${response.status}`;
+      if (errObj?.retry_after_s && errObj.retry_after_s <= MAX_QUOTA_WAIT_S) {
+        throw new QuotaWaitError(message, (errObj.retry_after_s + 1) * 1000);
+      }
+      throw new Error(message);
     }
 
     if (payload === null || payload === undefined) {
@@ -197,6 +213,7 @@ export async function callGemini<T = unknown>({
   let lastError: Error | null = null;
   let activeParts = parts;
   let maxAttempts = 2;
+  let quotaWaits = 0;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
@@ -221,6 +238,12 @@ export async function callGemini<T = unknown>({
       return parsed as T;
     } catch (err: unknown) {
       lastError = err instanceof Error ? err : new Error(String(err));
+      if (err instanceof QuotaWaitError && quotaWaits < MAX_QUOTA_WAITS) {
+        quotaWaits += 1;
+        await delay(err.waitMs);
+        attempt -= 1; // Waiting for quota does not use up a retry.
+        continue;
+      }
       const lower = lastError.message.toLowerCase();
       if (lower.includes('invalid json') && attempt === 1) {
         activeParts = [

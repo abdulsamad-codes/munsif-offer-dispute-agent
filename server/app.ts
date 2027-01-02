@@ -42,12 +42,18 @@ function hostPlatform(): 'Cloud Run' | 'Vercel' | 'local' {
   return 'local';
 }
 
-/** Turns a Gemini quota error into a clear 429 the client will not retry. */
+/**
+ * Turns a Gemini quota error into a clear 429. The free tier's per-minute limit
+ * clears quickly, so the wait Google asks for is passed on to the client.
+ */
 function rethrowGeminiError(err: unknown): never {
   if (err instanceof ApiError && err.status === 429) {
+    const delay = err.message.match(/"retryDelay"\s*:\s*"([\d.]+)s"/);
+    const perMinute = err.message.includes('PerMinute');
     throw Object.assign(new Error(err.message), {
       statusCode: 429,
       clientMessage: 'Gemini quota reached for now. Please try again in a few minutes.',
+      retryAfterS: perMinute && delay ? Math.ceil(Number(delay[1])) : undefined,
     });
   }
   throw err;
