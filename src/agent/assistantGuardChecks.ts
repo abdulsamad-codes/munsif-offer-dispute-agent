@@ -68,7 +68,7 @@ export async function runAssistantAndGuardChecks(): Promise<TestCheckItem[]> {
   const plan = validateAssistantPlan({
     intent: 'explain',
     tool_calls: [
-      { tool: 'get_offer_terms', args: { offer_id: 'OFF-1' }, why: '1' },
+      { tool: 'get_offer_terms', args: { offer_id: 'O101' }, why: '1' },
       { tool: 'hack_database', args: {}, why: 'unknown' },
       { tool: 'get_evidence', args: { evidence_id: 'bill' }, why: '2' },
       { tool: 'explain_amount', args: {}, why: '3' },
@@ -154,7 +154,7 @@ export async function runAssistantAndGuardChecks(): Promise<TestCheckItem[]> {
   });
 
   // 8. Overnight valid_time window (22:00-02:00)
-  const baseOffer = getOfferById('OFF-1')!;
+  const baseOffer = getOfferById('O101')!;
   const overnightOffer: Offer = {
     ...baseOffer,
     conditions: {
